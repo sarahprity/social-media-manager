@@ -1,4 +1,4 @@
-export type UserId = string;
+﻿export type UserId = string;
 
 export interface User {
   id: UserId;
@@ -11,3 +11,10 @@ export interface Session {
   user: User;
   expiresAt: Date;
 }
+
+export type LoginState = { error?: string };
+export type CreatePostState = {
+  ok: boolean;
+  message?: string;
+  fieldErrors?: { content?: string; platforms?: string };
+};

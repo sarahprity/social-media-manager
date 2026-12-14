@@ -1,4 +1,5 @@
-import type { Platform } from "@/src/modules/social-accounts";
+﻿import type { Platform } from "@/src/modules/social-accounts";
+export type { Platform };
 
 export type PublishJobId = string;
 
@@ -19,7 +20,7 @@ export interface PublishJob {
   completedAt: Date | null;
 }
 
-export type PublishingEventKind = "published" | "scheduled" | "queued" | "failed";
+export type PublishingEventKind = "published" | "scheduled" | "queued" | "failed" | "action_required";
 
 export interface PublishingEvent {
   id: string;
@@ -28,3 +29,4 @@ export interface PublishingEvent {
   platform: Platform;
   timestamp: string;
 }
+

@@ -88,9 +88,15 @@ depend on any module.
 ```
 src/shared/
 ├─ components/   # Reusable, presentation-only UI primitives (Button, Card, ...)
+├─ db/           # Server-only data access. Exposes the Prisma client singleton.
 ├─ types/        # Generic types: Result, Paginated, Nullable, PaginationParams
 └─ utils/        # Pure helper functions: assertNever, isDefined, ...
 ```
+
+`db/` is server-only infrastructure. Import it only from Server Components, Route
+Handlers, Server Actions, or module `server/` code — never from a `"use client"`
+file. Modules still own their repositories and query logic; `db/` only provides
+the shared connection/client.
 
 Only genuinely cross-cutting code belongs here. If something is used by a single
 module, it stays inside that module.

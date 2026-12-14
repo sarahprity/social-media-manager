@@ -1,4 +1,4 @@
-import type { ComponentType, SVGProps } from "react";
+﻿import type { ComponentType, SVGProps } from "react";
 import { Card } from "@/src/shared/components";
 import {
   AlertTriangleIcon,
@@ -7,7 +7,7 @@ import {
   PostsIcon,
 } from "@/src/shared/components/icons";
 import { cn } from "@/src/shared/utils";
-import type { PostStats } from "../types";
+import type { DashboardStats } from "../server/queries";
 
 type Tone = "brand" | "success" | "warning" | "danger";
 
@@ -18,7 +18,7 @@ const toneIconStyles: Record<Tone, string> = {
   danger: "bg-rose-50 text-rose-600",
 };
 
-export function StatusCards({ stats }: { stats: PostStats }) {
+export function StatusCards({ stats }: { stats: DashboardStats }) {
   const cards: Array<{
     label: string;
     value: number;
@@ -29,14 +29,14 @@ export function StatusCards({ stats }: { stats: PostStats }) {
     {
       label: "Total posts",
       value: stats.total,
-      hint: "Across all channels",
+      hint: stats.drafts > 0 ? `${stats.drafts} draft${stats.drafts === 1 ? "" : "s"} in workspace` : "Across all channels",
       icon: PostsIcon,
       tone: "brand",
     },
     {
       label: "Published",
       value: stats.published,
-      hint: "Live right now",
+      hint: "Live posts recorded",
       icon: CheckCircleIcon,
       tone: "success",
     },

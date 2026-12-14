@@ -1,3 +1,3 @@
-export * from "./types";
-export * from "./demo-data";
+﻿export * from "./types";
 export * from "./components";
+export { getDashboardData } from "./server/queries";

@@ -1,20 +1,18 @@
-import { AppShell, Badge } from "@/src/shared/components";
+﻿import { AppShell, Badge } from "@/src/shared/components";
 import {
-  CreatePostButton,
+  CreatePostDialog,
   RecentPostsTable,
   StatusCards,
-  demoPostStats,
-  demoPosts,
+  getDashboardData,
 } from "@/src/modules/posts";
-import { AccountsSection, demoSocialAccounts } from "@/src/modules/social-accounts";
-import {
-  PublishingActivity,
-  demoPublishingActivity,
-} from "@/src/modules/publishing";
+import { AccountsSection } from "@/src/modules/social-accounts";
+import { PublishingActivity } from "@/src/modules/publishing";
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
+  const { user, stats, recentPosts, accounts, activity } = await getDashboardData();
+
   return (
-    <AppShell>
+    <AppShell userName={user.name} userEmail={user.email}>
       <div className="space-y-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -22,34 +20,34 @@ export default function DashboardPage() {
               <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
                 Dashboard overview
               </h1>
-              <Badge tone="brand">Demo data</Badge>
+              <Badge tone="brand">Private workspace</Badge>
             </div>
             <p className="mt-1 text-sm text-slate-500">
               Track your content pipeline, connected channels, and publishing
               activity.
             </p>
           </div>
-          <CreatePostButton />
+          <CreatePostDialog />
         </div>
 
-        <StatusCards stats={demoPostStats} />
+        <StatusCards stats={stats} />
 
-        <AccountsSection accounts={demoSocialAccounts} />
+        <AccountsSection accounts={accounts} />
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className="lg:col-span-2">
-            <RecentPostsTable posts={demoPosts} />
+            <RecentPostsTable posts={recentPosts} />
           </div>
           <div className="lg:col-span-1">
-            <PublishingActivity events={demoPublishingActivity} />
+            <PublishingActivity events={activity} />
           </div>
         </div>
 
         <p className="text-center text-xs text-slate-400">
-          All metrics, posts, accounts, and activity shown are demo data. No
-          database or publishing integrations are connected.
+          Statistics and posts are loaded from the configured database. Facebook publishing uses a local browser agent and requires explicit owner approval; no automated publish is performed without confirmation.
         </p>
       </div>
     </AppShell>
   );
 }
+
