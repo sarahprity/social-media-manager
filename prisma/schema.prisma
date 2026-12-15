@@ -1,0 +1,180 @@
+generator client {
+  provider = "prisma-client"
+  output   = "./generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Platform {
+  facebook
+  x
+  instagram
+  linkedin
+  tiktok
+  youtube
+}
+
+enum SocialAccountStatus {
+  connected
+  expired
+}
+
+enum PostStatus {
+  draft
+  pending
+  scheduled
+  publishing
+  action_required
+  published
+  failed
+}
+
+enum PublishingJobStatus {
+  pending
+  scheduled
+  publishing
+  action_required
+  published
+  failed
+}
+
+enum MediaKind {
+  image
+  video
+  document
+}
+
+enum PublishingLogLevel {
+  info
+  warn
+  error
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  socialAccounts SocialAccount[]
+  posts          Post[]
+  mediaFiles     MediaFile[]
+
+  @@map("users")
+}
+
+model SocialAccount {
+  id                String              @id @default(cuid())
+  userId            String              @map("user_id")
+  platform          Platform
+  externalAccountId String              @map("external_account_id")
+  displayName       String              @map("display_name")
+  handle            String
+  avatarUrl         String?             @map("avatar_url")
+  followerCount     Int                 @default(0) @map("follower_count")
+  status            SocialAccountStatus @default(connected)
+  accessToken       String?             @map("access_token")
+  refreshToken      String?             @map("refresh_token")
+  tokenExpiresAt    DateTime?           @map("token_expires_at")
+  connectedAt       DateTime            @default(now()) @map("connected_at")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publishingJobs PublishingJob[]
+
+  @@unique([userId, platform, externalAccountId])
+  @@index([userId])
+  @@index([platform])
+  @@map("social_accounts")
+}
+
+model Post {
+  id              String     @id @default(cuid())
+  authorId        String     @map("author_id")
+  title           String?
+  content         String
+  targetPlatforms Platform[] @default([]) @map("target_platforms")
+  status          PostStatus @default(draft)
+  scheduledFor    DateTime?  @map("scheduled_for")
+  publishedAt     DateTime?  @map("published_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  author         User            @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  mediaFiles     MediaFile[]
+  publishingJobs PublishingJob[]
+
+  @@index([authorId])
+  @@index([status])
+  @@index([scheduledFor])
+  @@map("posts")
+}
+
+model MediaFile {
+  id        String    @id @default(cuid())
+  ownerId   String    @map("owner_id")
+  postId    String?   @map("post_id")
+  kind      MediaKind
+  url       String
+  mimeType  String    @map("mime_type")
+  sizeBytes Int       @map("size_bytes")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  owner User  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  post  Post? @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
+  @@index([postId])
+  @@map("media_files")
+}
+
+model PublishingJob {
+  id              String              @id @default(cuid())
+  postId          String              @map("post_id")
+  socialAccountId String              @map("social_account_id")
+  status          PublishingJobStatus @default(pending)
+  attempts        Int                 @default(0)
+  maxAttempts     Int                 @default(3) @map("max_attempts")
+  scheduledFor    DateTime?           @map("scheduled_for")
+  startedAt       DateTime?           @map("started_at")
+  completedAt     DateTime?           @map("completed_at")
+  externalPostId  String?             @map("external_post_id")
+  publishUrl      String?             @map("publish_url")
+  dedupeKey       String              @map("dedupe_key")
+  errorMessage    String?             @map("error_message")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  post          Post            @relation(fields: [postId], references: [id], onDelete: Cascade)
+  socialAccount SocialAccount   @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  logs          PublishingLog[]
+
+  @@unique([dedupeKey])
+  @@index([postId])
+  @@index([socialAccountId])
+  @@index([status])
+  @@index([scheduledFor])
+  @@map("publishing_jobs")
+}
+
+model PublishingLog {
+  id        String             @id @default(cuid())
+  jobId     String             @map("job_id")
+  level     PublishingLogLevel @default(info)
+  message   String
+  metadata  Json?
+  createdAt DateTime           @default(now()) @map("created_at")
+
+  job PublishingJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@index([createdAt])
+  @@map("publishing_logs")
+}
+
+

@@ -1,3 +1,3 @@
-export { StatusCards } from "./status-cards";
+﻿export { StatusCards } from "./status-cards";
 export { RecentPostsTable } from "./recent-posts-table";
-export { CreatePostButton } from "./create-post-button";
+export { CreatePostDialog } from "./create-post-dialog";
