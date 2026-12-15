@@ -2,7 +2,7 @@ import "server-only";
 
 import type { PlatformPublisher, PublishResult } from "./types";
 import { prisma } from "@/src/shared/db";
-import type { Prisma } from "@/prisma/generated/client";
+import type { Prisma, PublishingJobStatus } from "@/prisma/generated/client";
 
 export const facebookPublisher: PlatformPublisher = {
   platform: "facebook",
@@ -93,7 +93,7 @@ export const facebookPublisher: PlatformPublisher = {
     };
   },
 
-  async recordResult(jobId: string, result: { status: Prisma.PublishingJobStatus; externalPostId?: string; publishUrl?: string; errorMessage?: string }): Promise<void> {
+  async recordResult(jobId: string, result: { status: PublishingJobStatus; externalPostId?: string; publishUrl?: string; errorMessage?: string }): Promise<void> {
     // Record the publishing result back to the database
     await prisma.publishingJob.update({
       where: { id: jobId },

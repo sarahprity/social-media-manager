@@ -1,8 +1,3 @@
-export {
-  getDashboardData,
-  type DashboardPost,
-  type DashboardStats,
-  type DashboardAccount,
-  type DashboardActivity,
-  type Platform,
-};
+export { getDashboardData } from "./queries";
+export type { DashboardPost, DashboardStats, DashboardAccount, DashboardActivity } from "./queries";
+export { createPostAction } from "./actions";

@@ -7,7 +7,7 @@ import path from "node:path";
 import { prisma } from "@/src/shared/db";
 import { getCurrentUser } from "@/src/modules/auth/server";
 import { getPlatformLabel, type Platform } from "@/src/modules/social-accounts";
-import type { Prisma } from "@/prisma/generated/client";
+import type { Prisma, PublishingJobStatus } from "@/prisma/generated/client";
 import { facebookPublisher } from "./adapters";
 
 const PUBLISHABLE: Platform[] = ["facebook"]; // Phase 2: Facebook first
@@ -100,7 +100,7 @@ export async function createPublishingJobForPost(input: { postId: string; platfo
   return startPublishAgent(job.id, platform);
 }
 
-async function recordJobResult(jobId: string, result: { status: PublishStatus; externalPostId?: string; publishUrl?: string; errorMessage?: string }): Promise<void> {
+async function recordJobResult(jobId: string, result: { status: PublishingJobStatus; externalPostId?: string; publishUrl?: string; errorMessage?: string }): Promise<void> {
   await prisma.publishingJob.update({
     where: { id: jobId },
     data: {

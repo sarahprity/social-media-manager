@@ -1,5 +1,1 @@
-export {
-  type Schedule,
-  type ScheduleId,
-  type Platform,
-};
+export type { Schedule, ScheduleId } from "../types";

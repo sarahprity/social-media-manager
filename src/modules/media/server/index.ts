@@ -1,1 +1,1 @@
-export { type MediaAsset, type MediaKind } from "./types";
+export type { MediaAsset, MediaKind } from "../types";

@@ -6,7 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { PrismaNeon } from "@prisma/adapter-neon";
-import { PrismaClient } from "../prisma/generated/client";
+import { PrismaClient, type Prisma } from "../prisma/generated/client";
 
 type Platform = "facebook" | "x" | "tiktok" | "instagram" | "linkedin" | "youtube";
 

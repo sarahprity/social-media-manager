@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   useState,
   type ComponentType,
@@ -56,8 +56,6 @@ function Brand() {
 
 function Nav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const query = searchParams.get("q") || "";
 
   return (
     <nav className="flex flex-1 flex-col gap-1 px-3" aria-label="Primary">
@@ -88,20 +86,6 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         );
       })}
-      <div className="mt-3 flex items-center gap-2">
-        <SearchIcon className="h-4 w-4 text-slate-400" />
-        <input
-          type="search"
-          className="bg-slate-100 rounded-lg px-3 py-2 text-sm text-slate-900 outline-none w-64 sm:w-80 focus:bg-white focus:text-slate-900 transition-colors"
-          placeholder="Search posts, accounts..."
-          value={query}
-          onChange={(e) => {
-            // Navigation handled by parent or redirect
-            onNavigate?.(e.target.value);
-          }}
-          aria-label="Search posts, accounts"
-        />
-      </div>
     </nav>
   );
 }
@@ -233,9 +217,8 @@ export function AppShell({
               className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100"
               aria-label="Notifications"
             >
-<BellIcon className="h-5 w-5" />
+              <BellIcon className="h-5 w-5" />
               <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-indigo-500 ring-2 ring-white" />
-              <NotificationBell />
             </button>
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-xs font-semibold text-white" title={userName}>
               {initials}
