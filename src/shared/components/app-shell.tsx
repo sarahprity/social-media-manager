@@ -36,8 +36,8 @@ const navItems: NavItem[] = [
   { label: "Posts", href: "/", icon: PostsIcon },
   { label: "Media", href: "/media", icon: MediaIcon },
   { label: "Social accounts", href: "/accounts", icon: AccountsIcon },
-  { label: "Publishing", href: "/", icon: PublishingIcon },
-  { label: "Scheduler", href: "/", icon: SchedulerIcon },
+  { label: "Publishing", href: "/publishing", icon: PublishingIcon },
+  { label: "Scheduler", href: "/scheduler", icon: SchedulerIcon },
   { label: "Analytics", href: "/analytics", icon: AnalyticsIcon },
   { label: "Settings", href: "/settings", icon: SettingsIcon },
 ];
