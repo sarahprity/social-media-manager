@@ -33,11 +33,11 @@ type NavItem = {
 
 const navItems: NavItem[] = [
   { label: "Dashboard", href: "/", icon: DashboardIcon },
-  { label: "Posts", href: "/#posts", icon: PostsIcon },
+  { label: "Posts", href: "/", icon: PostsIcon },
   { label: "Media", href: "/media", icon: MediaIcon },
   { label: "Social accounts", href: "/accounts", icon: AccountsIcon },
-  { label: "Publishing", href: "/#publishing", icon: PublishingIcon },
-  { label: "Scheduler", href: "/#scheduler", icon: SchedulerIcon },
+  { label: "Publishing", href: "/", icon: PublishingIcon },
+  { label: "Scheduler", href: "/", icon: SchedulerIcon },
   { label: "Analytics", href: "/analytics", icon: AnalyticsIcon },
   { label: "Settings", href: "/settings", icon: SettingsIcon },
 ];
