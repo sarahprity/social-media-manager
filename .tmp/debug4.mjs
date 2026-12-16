@@ -1,0 +1,22 @@
+﻿import { chromium } from "playwright";
+import path from "node:path";
+import fs from "node:fs";
+const html = fs.readFileSync(path.resolve(".tmp/fb-fixture/composer.html"), "utf8");
+const exe = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const browser = await chromium.launch({ headless: true, executablePath: exe });
+const context = await browser.newContext();
+const page = await context.newPage();
+await page.route("https://www.facebook.com/**", async (route) => { await route.fulfill({ status: 200, contentType: "text/html", body: html }); });
+await page.goto("https://www.facebook.com/", { waitUntil: "domcontentloaded" });
+const t = page.locator('[role="button"][aria-label*="What\'s on your mind" i]').first();
+await t.click({timeout:5000});
+await page.waitForTimeout(500);
+const d = page.locator('[role="dialog"]');
+console.log(await d.count(), await d.isVisible());
+console.log(await page.evaluate(() => {
+  const el = document.getElementById('dialog');
+  const r = el.getBoundingClientRect();
+  const s = getComputedStyle(el);
+  return { class: el.className, display: s.display, vis: s.visibility, opacity: s.opacity, w:r.width,h:r.height, x:r.x,y:r.y, inViewport: r.bottom>0 && r.top < window.innerHeight };
+}));
+await browser.close();

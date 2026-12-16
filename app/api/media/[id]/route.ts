@@ -6,7 +6,7 @@ import { getObjectBuffer } from "@/src/modules/media/server/storage";
 import { prisma } from "@/src/shared/db";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const session = await getSession();
@@ -35,11 +35,14 @@ export async function GET(
 
   try {
     const body = await getObjectBuffer(key);
+    const download = new URL(request.url).searchParams.get("download") === "1";
+    const ext = media.mimeType === "image/jpeg" ? ".jpg" : media.mimeType === "image/png" ? ".png" : media.mimeType === "image/webp" ? ".webp" : media.mimeType === "image/gif" ? ".gif" : media.mimeType === "video/mp4" ? ".mp4" : media.mimeType === "video/webm" ? ".webm" : media.mimeType === "video/quicktime" ? ".mov" : "";
     return new NextResponse(new Uint8Array(body), {
       headers: {
         "Content-Type": media.mimeType,
         "Content-Length": String(body.byteLength),
         "Cache-Control": "private, max-age=0, no-store",
+        ...(download ? { "Content-Disposition": `attachment; filename="media-${id}${ext}"` } : {}),
       },
     });
   } catch {

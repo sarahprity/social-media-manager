@@ -3,6 +3,7 @@
 import { prisma } from "@/src/shared/db";
 import { getCurrentUser } from "@/src/modules/auth/server";
 import type { Platform } from "@/src/modules/social-accounts";
+import type { Prisma } from "@/prisma/generated/client";
 
 export type DashboardPost = {
   id: string;
@@ -12,12 +13,15 @@ export type DashboardPost = {
   scheduledFor: Date | null;
   status: "draft" | "pending" | "scheduled" | "publishing" | "action_required" | "published" | "failed";
   createdAt: Date;
+  likes: number;
+  comments: number;
   latestJob: {
     id: string;
     platform: Platform;
     status: "pending" | "scheduled" | "publishing" | "action_required" | "published" | "failed";
     publishUrl: string | null;
     errorMessage: string | null;
+    scheduledFor: Date | null;
   } | null;
   filters: {
     platform?: Platform;
@@ -51,13 +55,14 @@ export type DashboardActivity = {
   timestamp: Date;
 };
 
-export async function getDashboardData(filter: { platform?: string; startDate?: string; endDate?: string } = {}) {
+export async function getDashboardData(filter: { platform?: string; startDate?: string; endDate?: string; postId?: string } = {}) {
   const user = await getCurrentUser();
 
-  const where: any = { authorId: user.id };
+  const where: Prisma.PostWhereInput = { authorId: user.id };
+  if (filter.postId) where.id = filter.postId;
 
   if (filter.platform) {
-    where.targetPlatforms = { has: filter.platform };
+    where.targetPlatforms = { has: filter.platform as Platform };
   }
 
   if (filter.startDate) {
@@ -79,6 +84,8 @@ export async function getDashboardData(filter: { platform?: string; startDate?: 
         targetPlatforms: true,
         status: true,
         scheduledFor: true,
+        likes: true,
+        comments: true,
         createdAt: true,
         publishingJobs: {
           orderBy: { createdAt: "desc" },
@@ -88,6 +95,7 @@ export async function getDashboardData(filter: { platform?: string; startDate?: 
             status: true,
             publishUrl: true,
             errorMessage: true,
+            scheduledFor: true,
             socialAccount: { select: { platform: true } },
           },
         },
@@ -134,6 +142,8 @@ export async function getDashboardData(filter: { platform?: string; startDate?: 
     platforms: p.targetPlatforms as Platform[],
     scheduledFor: p.scheduledFor,
     status: p.status,
+    likes: p.likes ?? 0,
+    comments: p.comments ?? 0,
     createdAt: p.createdAt,
     filters: {
       platform: filter.platform ? (filter.platform as Platform) : undefined,
@@ -147,6 +157,7 @@ export async function getDashboardData(filter: { platform?: string; startDate?: 
           status: p.publishingJobs[0].status as "pending" | "scheduled" | "publishing" | "action_required" | "published" | "failed",
           publishUrl: p.publishingJobs[0].publishUrl,
           errorMessage: p.publishingJobs[0].errorMessage,
+          scheduledFor: p.publishingJobs[0].scheduledFor,
         }
       : null,
   }));

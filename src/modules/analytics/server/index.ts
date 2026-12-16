@@ -1,187 +1,160 @@
-import "server-only";
+﻿import "server-only";
 
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { prisma } from "@/src/shared/db";
+import { getCurrentUser } from "@/src/modules/auth/server";
+import { checkLocalPublishingAgent } from "@/src/modules/publishing/server/agent-check";
 import type { Platform } from "@/src/modules/social-accounts";
-import type { MetricName, MetricValue, AnalyticsSnapshot, AnalyticsFilter, AnalyticsPaginated } from "@/src/modules/analytics/types";
+import type { AnalyticsDashboardData, AnalyticsSnapshotRow, AnalyticsTrendPoint, TopPostRow } from "../types";
 
-export async function getAnalyticsSnapshot(filter: AnalyticsFilter = {}): Promise<AnalyticsSnapshot | null> {
-  const user = await prisma.user.findFirst({
-    include: { socialAccounts: true, posts: true },
-  });
+export type AnalyticsFilter = { platform?: string; startDate?: string; endDate?: string };
 
-  if (!user) return null;
+function parseDate(value?: string): Date | undefined {
+  if (!value) return undefined;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? undefined : d;
+}
+function endOfDay(d: Date) { const x = new Date(d); x.setHours(23,59,59,999); return x; }
 
-  const { platform, startDate, endDate } = filter;
-
-  const postsFilter: any = { authorId: user.id };
-  const accountsFilter: any = { userId: user.id };
-
-  if (platform) {
-    postsFilter.targetPlatforms = { has: platform };
-    accountsFilter.platform = platform as any;
-  }
-
-  if (startDate || endDate) {
-    postsFilter.createdAt = {};
-    if (startDate) postsFilter.createdAt.gte = startDate;
-    if (endDate) postsFilter.createdAt.lte = endDate;
-  }
-
-  const [posts, accounts] = await Promise.all([
-    prisma.post.findMany({
-      where: postsFilter,
-      select: {
-        id: true,
-        status: true,
-        targetPlatforms: true,
-        createdAt: true,
-        publishedAt: true,
-        mediaFiles: { select: { id: true } },
-      },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.socialAccount.findMany({
-      where: accountsFilter,
-      select: {
-        id: true,
-        platform: true,
-        followerCount: true,
-        status: true,
-      },
-    }),
-  ]);
-
-  // Compute metrics from posts
-  let impressions = 0;
-  let engagements = 0;
-  let clicks = 0;
-  let publishSuccess = 0;
-  let publishFailed = 0;
-
-  for (const post of posts) {
-    if (post.status === "published") {
-      publishSuccess++;
-    }
-    if (post.status === "failed") {
-      publishFailed++;
-    }
-    // Base metrics from post status and media
-    impressions += 10; // placeholder per-post impression estimate
-    engagements += post.mediaFiles.length * 2;
-    clicks += post.mediaFiles.length;
-  }
-
-  // Compute follower metrics
-  let totalFollowers = 0;
-  for (const account of accounts) {
-    if (account.status === "connected") {
-      totalFollowers += account.followerCount;
-    }
-  }
-
-  // If we have data, create a snapshot; otherwise return null
-  if (posts.length === 0 && totalFollowers === 0) return null;
-
-  const snapshot: AnalyticsSnapshot = {
-    socialAccountId: user.id,
-    capturedAt: new Date(),
-    metrics: [
-      { name: "impressions", value: impressions },
-      { name: "engagements", value: engagements },
-      { name: "clicks", value: clicks },
-      { name: "followers", value: totalFollowers },
-      { name: "publish_success", value: publishSuccess },
-      { name: "publish_failed", value: publishFailed },
-    ],
-  };
-
-  return snapshot;
+function toNum(v: number | null | undefined): number | null { return typeof v === "number" && Number.isFinite(v) ? v : null; }
+function avg(values: Array<number | null>): number | null {
+  const nums = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (nums.length === 0) return null;
+  return Number((nums.reduce((a,b)=>a+b,0)/nums.length).toFixed(2));
+}
+function sum(values: Array<number | null>): number | null {
+  const nums = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (nums.length === 0) return null;
+  return nums.reduce((a,b)=>a+b,0);
 }
 
-export async function getAnalyticsSnapshotsPaginated(filter: AnalyticsFilter = {}, page: number = 1, pageSize: number = 20): Promise<AnalyticsPaginated> {
-  const user = await prisma.user.findFirst({
-    include: { socialAccounts: true, posts: true },
-  });
+export async function getAnalyticsDashboardData(filter: AnalyticsFilter = {}): Promise<AnalyticsDashboardData> {
+  const user = await getCurrentUser();
+  const platform = filter.platform && ["facebook","x","instagram","linkedin","tiktok","youtube"].includes(filter.platform) ? (filter.platform as Platform) : undefined;
+  const start = parseDate(filter.startDate);
+  const end = parseDate(filter.endDate) ? endOfDay(parseDate(filter.endDate)!) : undefined;
 
-  if (!user) {
-    return { snapshots: [], total: 0, page, pageSize };
-  }
+  const where: Record<string, unknown> = { userId: user.id };
+  if (platform) where.platform = platform;
+  if (start || end) where.capturedAt = { ...(start ? { gte: start } : {}), ...(end ? { lte: end } : {}) };
 
-  const { platform, startDate, endDate } = filter;
-
-  const where: any = { authorId: user.id };
-
-  if (platform) {
-    where.targetPlatforms = { has: platform };
-  }
-
-  if (startDate || endDate) {
-    where.createdAt = {};
-    if (startDate) where.createdAt.gte = startDate;
-    if (endDate) where.createdAt.lte = endDate;
-  }
-
-  const [snapshots, total] = await Promise.all([
-    prisma.post.findMany({
+  const [accounts, snapshots, latestAny] = await Promise.all([
+    prisma.socialAccount.findMany({ where: { userId: user.id }, select: { platform: true, status: true, displayName: true } }),
+    prisma.analyticsSnapshot.findMany({
       where,
-      select: {
-        id: true,
-        status: true,
-        targetPlatforms: true,
-        createdAt: true,
-        publishedAt: true,
-        mediaFiles: { select: { id: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      take: pageSize,
-      skip: (page - 1) * pageSize,
+      orderBy: { capturedAt: "desc" },
+      take: 500,
+      include: { post: { select: { id: true, title: true, content: true } }, publishingJob: { select: { publishUrl: true } } },
     }),
-    prisma.post.count({ where }),
+    prisma.analyticsSnapshot.findFirst({ where: { userId: user.id, ...(platform ? { platform } : {}) }, orderBy: { capturedAt: "desc" }, select: { capturedAt: true } }),
   ]);
 
-  const metricsMap = new Map<MetricName, number>();
-  metricsMap.set("impressions", 0);
-  metricsMap.set("engagements", 0);
-  metricsMap.set("clicks", 0);
-  metricsMap.set("followers", 0);
-  metricsMap.set("publish_success", 0);
-  metricsMap.set("publish_failed", 0);
+  const rows: AnalyticsSnapshotRow[] = snapshots.map((s) => ({
+    id: s.id,
+    platform: s.platform,
+    capturedAt: s.capturedAt.toISOString(),
+    likes: toNum(s.likes),
+    comments: toNum(s.comments),
+    shares: toNum(s.shares),
+    views: toNum(s.views),
+    engagementRate: toNum(s.engagementRate),
+    status: (s.status as "collected" | "unavailable" | "failed") ?? "unavailable",
+    message: s.message,
+    postId: s.postId,
+    postTitle: s.post?.title?.trim() || s.post?.content?.slice(0, 60) || null,
+    publishUrl: s.publishingJob?.publishUrl ?? null,
+  }));
 
-  for (const post of snapshots) {
-    if (post.status === "published") {
-      const v = metricsMap.get("publish_success") ?? 0;
-      metricsMap.set("publish_success", v + 1);
-    }
-    if (post.status === "failed") {
-      const v = metricsMap.get("publish_failed") ?? 0;
-      metricsMap.set("publish_failed", v + 1);
-    }
-    metricsMap.set("impressions", (metricsMap.get("impressions") ?? 0) + 10);
-    const mediaCount = post.mediaFiles.length;
-    metricsMap.set("engagements", (metricsMap.get("engagements") ?? 0) + mediaCount * 2);
-    metricsMap.set("clicks", (metricsMap.get("clicks") ?? 0) + mediaCount);
-  }
-
-  // Get follower counts from all connected accounts
-  const accounts = await prisma.socialAccount.findMany({
-    where: { userId: user.id, status: "connected" },
-    select: { followerCount: true },
-  });
-  const totalFollowers = accounts.reduce((sum, a) => sum + (a.followerCount ?? 0), 0);
-  metricsMap.set("followers", totalFollowers);
-
-  const snapshotsResult: AnalyticsSnapshot = {
-    socialAccountId: user.id,
-    capturedAt: new Date(),
-    metrics: [
-      { name: "impressions", value: metricsMap.get("impressions") ?? 0 },
-      { name: "engagements", value: metricsMap.get("engagements") ?? 0 },
-      { name: "clicks", value: metricsMap.get("clicks") ?? 0 },
-      { name: "followers", value: metricsMap.get("followers") ?? 0 },
-      { name: "publish_success", value: metricsMap.get("publish_success") ?? 0 },
-      { name: "publish_failed", value: metricsMap.get("publish_failed") ?? 0 },
-    ],
+  const collected = rows.filter((r) => r.status === "collected");
+  const summary = {
+    likes: sum(collected.map((r) => r.likes)),
+    comments: sum(collected.map((r) => r.comments)),
+    shares: sum(collected.map((r) => r.shares)),
+    views: sum(collected.map((r) => r.views)),
+    engagementRate: avg(collected.map((r) => r.engagementRate)),
+    postsTracked: new Set(rows.map((r) => r.postId).filter(Boolean)).size,
+    lastSyncAt: latestAny?.capturedAt?.toISOString() ?? null,
   };
 
-  return { snapshots: [snapshotsResult], total, page, pageSize };
+  const byDay = new Map<string, AnalyticsSnapshotRow[]>();
+  for (const r of rows) {
+    const day = r.capturedAt.slice(0,10);
+    const arr = byDay.get(day) ?? [];
+    arr.push(r);
+    byDay.set(day, arr);
+  }
+  const trend: AnalyticsTrendPoint[] = Array.from(byDay.entries())
+    .sort((a,b)=>a[0].localeCompare(b[0]))
+    .map(([date, items]) => {
+      const c = items.filter((i) => i.status === "collected");
+      return { date, likes: sum(c.map(i=>i.likes)), comments: sum(c.map(i=>i.comments)), shares: sum(c.map(i=>i.shares)), views: sum(c.map(i=>i.views)), engagementRate: avg(c.map(i=>i.engagementRate)) };
+    });
+
+  const latestByPost = new Map<string, AnalyticsSnapshotRow>();
+  for (const r of rows) {
+    if (!r.postId) continue;
+    const existing = latestByPost.get(r.postId);
+    if (!existing || existing.capturedAt < r.capturedAt) latestByPost.set(r.postId, r);
+  }
+  const topPosts: TopPostRow[] = Array.from(latestByPost.values())
+    .sort((a,b) => {
+      const score = (r: AnalyticsSnapshotRow) => (r.likes ?? 0) + (r.comments ?? 0) + (r.shares ?? 0) + (r.views ?? 0);
+      return score(b) - score(a);
+    })
+    .slice(0, 10)
+    .map((r) => ({ postId: r.postId!, title: r.postTitle || "Untitled post", platform: r.platform, publishUrl: r.publishUrl ?? null, likes: r.likes, comments: r.comments, shares: r.shares, views: r.views, engagementRate: r.engagementRate, capturedAt: r.capturedAt, status: r.status }));
+
+  const agent = checkLocalPublishingAgent();
+  const warnings: string[] = [];
+  const disconnected = accounts.filter((a) => a.status !== "connected");
+  if (disconnected.length > 0) warnings.push(`Disconnected accounts: ${disconnected.map((a)=>a.platform).join(", ")}. Metrics for disconnected accounts are unavailable until reconnected.`);
+  if (!agent.ok) warnings.push(`Local analytics agent unavailable: ${agent.message}`);
+  if (rows.length === 0) warnings.push("No analytics snapshots collected yet. Use Refresh Analytics after a published post URL exists.");
+
+  return {
+    summary,
+    trend,
+    topPosts,
+    snapshots: rows.slice(0, 50),
+    platforms: ["facebook","x","instagram","linkedin","tiktok","youtube"],
+    accountStatuses: accounts.map((a) => ({ platform: a.platform, status: a.status as "connected" | "expired", displayName: a.displayName })),
+    agent,
+    warnings,
+  };
+}
+
+function makeAgentLogPath() {
+  const logsDir = path.join(process.cwd(), ".local", "agent-logs");
+  fs.mkdirSync(logsDir, { recursive: true });
+  return path.join(logsDir, `analytics-refresh.log`);
+}
+
+export async function startAnalyticsRefresh(platform?: string): Promise<{ ok: boolean; message: string }> {
+  const user = await getCurrentUser();
+  const preflight = checkLocalPublishingAgent();
+  if (!preflight.ok) return preflight;
+
+  const logPath = makeAgentLogPath();
+  let out: number; let err: number;
+  try { out = fs.openSync(logPath, "a"); err = fs.openSync(logPath, "a"); }
+  catch (e) { return { ok: false, message: `Could not open analytics log file: ${e instanceof Error ? e.message : String(e)}` }; }
+
+  try {
+    const isWin = process.platform === "win32";
+    const cmd = isWin ? (process.env.ComSpec || "cmd.exe") : "npm";
+    const args = isWin
+      ? ["/d", "/s", "/c", "npm", "run", "agent", "--", "analytics", "--user", user.id, ...(platform ? ["--platform", platform] : [])]
+      : ["run", "agent", "--", "analytics", "--user", user.id, ...(platform ? ["--platform", platform] : [])];
+    const child = spawn(cmd, args, { cwd: process.cwd(), detached: true, stdio: ["ignore", out, err], env: { ...process.env }, windowsHide: false });
+    child.on("error", () => {});
+    child.unref();
+    return { ok: true, message: `Analytics refresh started in local browser agent (log: ${logPath}).` };
+  } catch (e) {
+    return { ok: false, message: `Could not start analytics agent: ${e instanceof Error ? e.message : String(e)}` };
+  } finally {
+    try { fs.closeSync(out); } catch {}
+    try { fs.closeSync(err); } catch {}
+  }
 }

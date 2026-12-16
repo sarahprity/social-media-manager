@@ -3,7 +3,9 @@ import { getCurrentUser } from "@/src/modules/auth/server";
 import { getAccountsForOwner, getProfileRootForDisplay } from "@/src/modules/social-accounts/server/accounts";
 import { AccountsManager } from "@/src/modules/social-accounts/components/accounts-manager";
 
-export default async function AccountsPage() {
+export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ account?: string | string[] }> }) {
+  const params = await searchParams;
+  const selectedId = typeof params.account === "string" ? params.account : undefined;
   const user = await getCurrentUser();
   const [accounts, profileRoot] = await Promise.all([getAccountsForOwner(), getProfileRootForDisplay()]);
 
@@ -43,7 +45,7 @@ export default async function AccountsPage() {
           <p className="mt-2 text-xs text-slate-400">Local profile root (private, git-ignored): <span className="font-mono">{profileRoot}</span></p>
         </Card>
 
-        <AccountsManager accounts={accounts} />
+        <AccountsManager accounts={accounts} selectedId={selectedId} />
       </div>
     </AppShell>
   );

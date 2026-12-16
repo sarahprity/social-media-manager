@@ -1,25 +1,61 @@
-export type MetricName = "impressions" | "engagements" | "clicks" | "followers" | "publish_success" | "publish_failed";
+﻿export type AnalyticsMetricName = "likes" | "comments" | "shares" | "views" | "engagement_rate";
 
-export interface MetricValue {
-  name: MetricName;
-  value: number;
+export interface AnalyticsSnapshotRow {
+  id: string;
+  platform: string;
+  capturedAt: string;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  views: number | null;
+  engagementRate: number | null;
+  status: "collected" | "unavailable" | "failed";
+  message?: string | null;
+  postId?: string | null;
+  postTitle?: string | null;
+  publishUrl?: string | null;
 }
 
-export interface AnalyticsSnapshot {
-  socialAccountId: string;
-  capturedAt: Date;
-  metrics: MetricValue[];
+export interface AnalyticsSummary {
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  views: number | null;
+  engagementRate: number | null;
+  postsTracked: number;
+  lastSyncAt: string | null;
 }
 
-export interface AnalyticsFilter {
-  platform?: string;
-  startDate?: Date;
-  endDate?: Date;
+export interface AnalyticsTrendPoint {
+  date: string;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  views: number | null;
+  engagementRate: number | null;
 }
 
-export interface AnalyticsPaginated {
-  snapshots: AnalyticsSnapshot[];
-  total: number;
-  page: number;
-  pageSize: number;
+export interface TopPostRow {
+  postId: string;
+  title: string;
+  platform: string;
+  publishUrl: string | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  views: number | null;
+  engagementRate: number | null;
+  capturedAt: string | null;
+  status: "collected" | "unavailable" | "failed";
+}
+
+export interface AnalyticsDashboardData {
+  summary: AnalyticsSummary;
+  trend: AnalyticsTrendPoint[];
+  topPosts: TopPostRow[];
+  snapshots: AnalyticsSnapshotRow[];
+  platforms: string[];
+  accountStatuses: Array<{ platform: string; status: "connected" | "expired"; displayName: string }>;
+  agent: { ok: boolean; message: string };
+  warnings: string[];
 }

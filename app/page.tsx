@@ -7,9 +7,17 @@ import {
 } from "@/src/modules/posts";
 import { AccountsSection } from "@/src/modules/social-accounts";
 import { PublishingActivity } from "@/src/modules/publishing";
+import { checkLocalPublishingAgent } from "@/src/modules/publishing/server/agent-check";
+import { getEffectiveSettings } from "@/src/modules/settings/server";
+import { getCurrentUser } from "@/src/modules/auth/server";
 
-export default async function DashboardPage() {
-  const { user, stats, recentPosts, accounts, activity } = await getDashboardData();
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ post?: string | string[] }> }) {
+  const params = await searchParams;
+  const focusedPostId = typeof params.post === "string" ? params.post : undefined;
+  const user = await getCurrentUser();
+  const { stats, recentPosts, accounts, activity } = await getDashboardData({ postId: focusedPostId });
+  const agentStatus = checkLocalPublishingAgent();
+  const settings = await getEffectiveSettings(user.id);
 
   return (
     <AppShell userName={user.name} userEmail={user.email}>
@@ -27,7 +35,12 @@ export default async function DashboardPage() {
               activity.
             </p>
           </div>
-          <CreatePostDialog />
+          <CreatePostDialog
+            accounts={accounts.map((a) => ({ platform: a.platform, status: a.status, displayName: a.displayName }))}
+            agentStatus={agentStatus}
+            timeZone={settings.timeZone}
+            defaultPlatforms={settings.defaultPlatforms}
+          />
         </div>
 
         <StatusCards stats={stats} />
@@ -36,7 +49,7 @@ export default async function DashboardPage() {
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className="lg:col-span-2">
-            <RecentPostsTable posts={recentPosts} />
+            <RecentPostsTable posts={recentPosts} focusId={focusedPostId} timeZone={settings.timeZone} />
           </div>
           <div className="lg:col-span-1">
             <PublishingActivity events={activity} />
@@ -50,4 +63,3 @@ export default async function DashboardPage() {
     </AppShell>
   );
 }
-

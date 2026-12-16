@@ -4,6 +4,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
+import { checkStoredOwnerPassword } from "./credential";
+
 
 const SESSION_COOKIE = "sm_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
@@ -114,11 +116,12 @@ export function createOwnerSession(): AuthSession {
   };
 }
 
-export function verifyOwnerCredentials(email: string, password: string): boolean {
+export async function verifyOwnerCredentials(email: string, password: string): Promise<boolean> {
   const owner = getOwnerConfig();
-  const emailMatches = safeEqual(email.trim().toLowerCase(), owner.email);
-  const passwordMatches = safeEqual(password, owner.password);
-  return emailMatches && passwordMatches;
+  if (!safeEqual(email.trim().toLowerCase(), owner.email)) return false;
+  const stored = await checkStoredOwnerPassword(owner.email, password);
+  if (safeEqual(password, owner.password) && !stored.hasCredential) return true;
+  return stored.ok;
 }
 
 export function isAuthConfigured(): boolean {

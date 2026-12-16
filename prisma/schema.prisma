@@ -59,9 +59,13 @@ model User {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  socialAccounts SocialAccount[]
-  posts          Post[]
-  mediaFiles     MediaFile[]
+  socialAccounts     SocialAccount[]
+  posts              Post[]
+  mediaFiles         MediaFile[]
+  analyticsSnapshots AnalyticsSnapshot[]
+  notifications      Notification[]
+  settings           UserSettings?
+  ownerCredential    OwnerCredential?
 
   @@map("users")
 }
@@ -85,6 +89,7 @@ model SocialAccount {
 
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   publishingJobs PublishingJob[]
+  analyticsSnapshots AnalyticsSnapshot[]
 
   @@unique([userId, platform, externalAccountId])
   @@index([userId])
@@ -101,12 +106,15 @@ model Post {
   status          PostStatus @default(draft)
   scheduledFor    DateTime?  @map("scheduled_for")
   publishedAt     DateTime?  @map("published_at")
+  likes           Int        @default(0) @map("likes")
+  comments        Int        @default(0) @map("comments")
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
   author         User            @relation(fields: [authorId], references: [id], onDelete: Cascade)
   mediaFiles     MediaFile[]
   publishingJobs PublishingJob[]
+  analyticsSnapshots AnalyticsSnapshot[]
 
   @@index([authorId])
   @@index([status])
@@ -153,6 +161,7 @@ model PublishingJob {
   post          Post            @relation(fields: [postId], references: [id], onDelete: Cascade)
   socialAccount SocialAccount   @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
   logs          PublishingLog[]
+  analyticsSnapshots AnalyticsSnapshot[]
 
   @@unique([dedupeKey])
   @@index([postId])
@@ -177,4 +186,83 @@ model PublishingLog {
   @@map("publishing_logs")
 }
 
+
+
+model AnalyticsSnapshot {
+  id              String   @id @default(cuid())
+  userId          String   @map("user_id")
+  socialAccountId String?  @map("social_account_id")
+  postId          String?  @map("post_id")
+  publishingJobId String?  @map("publishing_job_id")
+  platform        Platform
+  capturedAt      DateTime @default(now()) @map("captured_at")
+  likes           Int?
+  comments        Int?
+  shares          Int?
+  views           Int?
+  engagementRate  Float?   @map("engagement_rate")
+  status          String   @default("collected")
+  source          String   @default("browser_agent")
+  message         String?
+  metadata        Json?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  socialAccount SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  post          Post?          @relation(fields: [postId], references: [id], onDelete: SetNull)
+  publishingJob PublishingJob? @relation(fields: [publishingJobId], references: [id], onDelete: SetNull)
+
+  @@index([userId, capturedAt])
+  @@index([socialAccountId])
+  @@index([postId])
+  @@index([publishingJobId])
+  @@index([platform, capturedAt])
+  @@map("analytics_snapshots")
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  type      String
+  title     String
+  message   String
+  href      String?
+  readAt    DateTime? @map("read_at")
+  metadata  Json?
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model UserSettings {
+  userId                String   @id @map("user_id")
+  displayName           String?  @map("display_name")
+  timeZone              String   @default("Asia/Dhaka") @map("time_zone")
+  defaultPlatforms      Json?    @map("default_platforms")
+  requireConfirmation   Boolean  @default(true) @map("require_confirmation")
+  autoStartAgent        Boolean  @default(true) @map("auto_start_agent")
+  notifyPublishSuccess  Boolean  @default(true) @map("notify_publish_success")
+  notifyPublishFailure  Boolean  @default(true) @map("notify_publish_failure")
+  notifyScheduleChanges Boolean  @default(true) @map("notify_schedule_changes")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
+model OwnerCredential {
+  userId       String   @id @map("user_id")
+  passwordHash String   @map("password_hash")
+  algorithm    String   @default("scrypt")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("owner_credentials")
+}
 

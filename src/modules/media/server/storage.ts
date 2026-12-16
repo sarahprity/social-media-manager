@@ -1,6 +1,6 @@
 ﻿import "server-only";
 
-import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadBucketCommand } from "@aws-sdk/client-s3";
 import { randomUUID } from "node:crypto";
 
 export type StorageConfig = {
@@ -60,6 +60,13 @@ function getClient(config: StorageConfig): S3Client {
     },
   });
   return cached;
+}
+
+export async function checkStorageConnection(): Promise<void> {
+  const config = getStorageConfig();
+  if (!config) throw new Error("Storage is not configured.");
+  const client = getClient(config);
+  await client.send(new HeadBucketCommand({ Bucket: config.bucket }));
 }
 
 export function makeObjectKey(ownerId: string, filename: string): string {

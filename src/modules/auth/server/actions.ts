@@ -22,7 +22,7 @@ export async function loginAction(
   const email = String(formData.get("email") ?? "");
   const password = String(formData.get("password") ?? "");
 
-  if (!verifyOwnerCredentials(email, password)) {
+  if (!(await verifyOwnerCredentials(email, password))) {
     return { error: "Invalid email or password." };
   }
 

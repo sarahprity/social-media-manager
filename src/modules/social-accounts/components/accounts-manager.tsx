@@ -16,7 +16,7 @@ function StatusBadge({ state }: { state: AccountConnectionRecord["state"] }) {
   return <Badge tone="neutral">Not connected</Badge>;
 }
 
-function AccountRow({ account }: { account: AccountConnectionRecord }) {
+function AccountRow({ account, selected }: { account: AccountConnectionRecord; selected: boolean }) {
   const [connectState, connectFormAction, connectPending] = useActionState(startConnectAction, initial);
   const [verifyState, verifyFormAction, verifyPending] = useActionState(verifyConnectionAction, initial);
   const [disconnectState, disconnectFormAction, disconnectPending] = useActionState(disconnectAction, initial);
@@ -24,7 +24,7 @@ function AccountRow({ account }: { account: AccountConnectionRecord }) {
   const messages = [connectState, verifyState, disconnectState].filter((s) => s.message && (s.platform === account.platform || !s.platform));
 
   return (
-    <Card className="p-5">
+    <Card className={`p-5 ${selected ? "border-indigo-300 ring-2 ring-indigo-100" : ""}`} id={account.accountId ? `account-${account.accountId}` : undefined}>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -76,11 +76,11 @@ function AccountRow({ account }: { account: AccountConnectionRecord }) {
   );
 }
 
-export function AccountsManager({ accounts }: { accounts: AccountConnectionRecord[] }) {
+export function AccountsManager({ accounts, selectedId }: { accounts: AccountConnectionRecord[]; selectedId?: string }) {
   return (
     <div className="space-y-4">
       {accounts.map((account) => (
-        <AccountRow key={account.platform} account={account} />
+        <AccountRow key={account.platform} account={account} selected={!!selectedId && account.accountId === selectedId} />
       ))}
     </div>
   );

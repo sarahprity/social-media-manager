@@ -9,10 +9,11 @@ import {
   type SVGProps,
 } from "react";
 import { cn } from "@/src/shared/utils";
+import { GlobalSearch } from "@/src/modules/search/components";
+import { NotificationsMenu } from "@/src/modules/notifications/components";
 import {
   AccountsIcon,
   AnalyticsIcon,
-  BellIcon,
   CloseIcon,
   DashboardIcon,
   MediaIcon,
@@ -20,7 +21,7 @@ import {
   PostsIcon,
   PublishingIcon,
   SchedulerIcon,
-  SearchIcon,
+  SettingsIcon,
   SparklesIcon,
 } from "./icons";
 
@@ -33,11 +34,12 @@ type NavItem = {
 const navItems: NavItem[] = [
   { label: "Dashboard", href: "/", icon: DashboardIcon },
   { label: "Posts", href: "/#posts", icon: PostsIcon },
-  { label: "Media", href: "/#media", icon: MediaIcon },
+  { label: "Media", href: "/media", icon: MediaIcon },
   { label: "Social accounts", href: "/accounts", icon: AccountsIcon },
   { label: "Publishing", href: "/#publishing", icon: PublishingIcon },
   { label: "Scheduler", href: "/#scheduler", icon: SchedulerIcon },
-  { label: "Analytics", href: "/#analytics", icon: AnalyticsIcon },
+  { label: "Analytics", href: "/analytics", icon: AnalyticsIcon },
+  { label: "Settings", href: "/settings", icon: SettingsIcon },
 ];
 
 function Brand() {
@@ -206,20 +208,16 @@ export function AppShell({
             <MenuIcon className="h-5 w-5" />
           </button>
 
-          <div className="hidden items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-400 sm:flex">
-            <SearchIcon className="h-4 w-4" />
-            <span>Search posts, accounts...</span>
+          <div className="hidden sm:block">
+            <GlobalSearch />
           </div>
 
           <div className="ml-auto flex items-center gap-2">
-            <button
-              type="button"
-              className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-              aria-label="Notifications"
-            >
-              <BellIcon className="h-5 w-5" />
-              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-indigo-500 ring-2 ring-white" />
-            </button>
+            <div className="sm:hidden">
+              <GlobalSearch />
+            </div>
+            <NotificationsMenu />
+
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-xs font-semibold text-white" title={userName}>
               {initials}
             </span>
