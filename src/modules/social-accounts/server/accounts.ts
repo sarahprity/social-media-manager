@@ -3,22 +3,49 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { chromium } from "playwright";
 import { prisma } from "@/src/shared/db";
 import { getCurrentUser } from "@/src/modules/auth/server";
-import { disconnectPlatformProfile, getPlatformProfileDir, getProfilesRoot, launchPlatformContext, verifyPlatformLogin } from "./playwright";
-import { ALL_PLATFORMS, PLATFORM_CONFIGS, type Platform } from "../platform-config";
-import type { AccountConnectionRecord } from "../types";
+import type { Platform, AccountConnectionRecord } from "../types";
 
-function isPlatform(v: string): v is Platform {
-  return (ALL_PLATFORMS as string[]).includes(v);
+function isPlatform(v: string): boolean {
+  return ["facebook", "x", "tiktok", "instagram", "linkedin", "youtube"].includes(v);
 }
 
-export function parsePlatform(value: unknown): Platform {
-  if (typeof value !== "string" || !isPlatform(value)) {
+function parsePlatform(value: unknown): Platform {
+  if (typeof value !== "string" || !isPlatform(value as string)) {
     throw new Error("Invalid platform.");
   }
-  return value;
+  return value as Platform;
+}
+
+const PLATFORM_LABELS: Record<Platform, string> = {
+  facebook: "Facebook",
+  x: "X",
+  instagram: "Instagram",
+  linkedin: "LinkedIn",
+  tiktok: "TikTok",
+  youtube: "YouTube",
+};
+
+const PLATFORM_CONFIGS: Record<Platform, { label: string; loginUrl: string; homeUrl: string; notes: string }> = {
+  facebook: { label: "Facebook", loginUrl: "https://www.facebook.com/login", homeUrl: "https://www.facebook.com/", notes: "Manual login in visible browser. We verify by checking a logged-in Facebook page after you confirm." },
+  x: { label: "X", loginUrl: "https://x.com/i/flow/login", homeUrl: "https://x.com/home", notes: "Manual login in visible browser. We verify by checking the X home session after you confirm." },
+  instagram: { label: "Instagram", loginUrl: "https://www.instagram.com/accounts/login/", homeUrl: "https://www.instagram.com/", notes: "Manual login in visible browser. We verify by checking an Instagram session after you confirm." },
+  linkedin: { label: "LinkedIn", loginUrl: "https://www.linkedin.com/login", homeUrl: "https://www.linkedin.com/feed/", notes: "Manual login in visible browser. We verify by checking the LinkedIn feed session after you confirm." },
+  tiktok: { label: "TikTok", loginUrl: "https://www.tiktok.com/login", homeUrl: "https://www.tiktok.com/", notes: "Manual login in visible browser. TikTok login detection can be limited; unverified sessions are not marked connected." },
+  youtube: { label: "YouTube", loginUrl: "https://accounts.google.com/ServiceLogin?service=youtube", homeUrl: "https://studio.youtube.com/", notes: "Manual Google/YouTube login in visible browser. We verify by checking YouTube Studio access after you confirm." },
+};
+
+function getPlatformLabel(platform: Platform): string {
+  return PLATFORM_LABELS[platform];
+}
+
+function getProfilesRoot(): string {
+  return path.join(process.cwd(), ".local", "browser-profiles");
+}
+
+function getPlatformProfileDir(platform: Platform): string {
+  return path.join(getProfilesRoot(), platform);
 }
 
 function getSystemBrowserCandidates(): string[] {
@@ -31,12 +58,24 @@ function getSystemBrowserCandidates(): string[] {
   ].filter((v): v is string => Boolean(v && v.trim()));
 }
 
-function getChromiumPreflightError(): string | null {
-  const executable = chromium.executablePath();
-  if (fs.existsSync(executable)) return null;
-  const hasSystem = getSystemBrowserCandidates().some((p) => { try { fs.accessSync(p); return true; } catch { return false; } });
-  if (hasSystem) return null;
-  return `No browser found for Playwright. Missing bundled Chromium (${executable}) and no system Chrome/Edge found. Run "npm run agent:playwright" or install Chrome/Edge.`;
+async function ensurePlaywright() {
+  // Dynamic import - won't block initial page render on Vercel
+  // @ts-ignore - dynamic import type
+  const mp = await import("playwright");
+  return mp;
+}
+
+function getChromiumPreflightError(chromium: any): string | null {
+  try {
+    const executable = chromium.executablePath();
+    if (fs.existsSync(executable)) return null;
+    const systemCandidates = getSystemBrowserCandidates();
+    const hasSystem = systemCandidates.some((p) => { try { fs.accessSync(p); return true; } catch { return false; } });
+    if (hasSystem) return null;
+    return `No browser found for Playwright. Missing bundled Chromium (${executable}) and no system Chrome/Edge found. Run "npm run agent:playwright" or install Chrome/Edge.`;
+  } catch {
+    return "Could not check browser executable.";
+  }
 }
 
 export async function getAccountsForOwner(): Promise<AccountConnectionRecord[]> {
@@ -46,12 +85,13 @@ export async function getAccountsForOwner(): Promise<AccountConnectionRecord[]> 
     orderBy: [{ platform: "asc" }, { createdAt: "desc" }],
   });
 
-  return ALL_PLATFORMS.map((platform) => {
+  return (["facebook", "x", "tiktok", "instagram", "linkedin", "youtube"] as Platform[]).map((platform) => {
     const row = rows.find((r) => r.platform === platform);
     const config = PLATFORM_CONFIGS[platform];
+    const state = row?.status === "connected" ? "connected" : row?.status === "expired" ? "needs_reconnect" : "not_connected";
     return {
       platform,
-      state: row?.status === "connected" ? "connected" : row?.status === "expired" ? "needs_reconnect" : "not_connected",
+      state,
       accountId: row?.id ?? null,
       displayName: row?.displayName ?? null,
       handle: row?.handle ?? null,
@@ -59,14 +99,18 @@ export async function getAccountsForOwner(): Promise<AccountConnectionRecord[]> 
       status: (row?.status as "connected" | "expired" | undefined) ?? null,
       lastVerifiedAt: row?.updatedAt?.toISOString() ?? null,
       profilePath: getPlatformProfileDir(platform),
-      message: row ? null : config.notes,
-    };
+      message: row ? null : config?.notes ?? "",
+    } as AccountConnectionRecord;
   });
 }
 
 export async function startConnect(platform: Platform): Promise<{ ok: boolean; message: string }> {
   await getCurrentUser();
-  const preflight = getChromiumPreflightError();
+  const mp = await ensurePlaywright();
+  const pw: any = mp;
+  const chromium = pw.chromium;
+
+  const preflight = getChromiumPreflightError(chromium);
   if (preflight) return { ok: false, message: preflight };
 
   const config = PLATFORM_CONFIGS[platform];
@@ -133,14 +177,20 @@ export async function startConnect(platform: Platform): Promise<{ ok: boolean; m
 }
 
 export async function verifyAndStoreConnection(platform: Platform): Promise<{ ok: boolean; message: string; record?: { displayName: string; handle: string } }> {
-  const user = await getCurrentUser();
+  await getCurrentUser();
+  const mp = await ensurePlaywright();
+  const pw: any = mp;
+  const chromium = pw.chromium;
+  const launchPersistentContext = pw.launchPersistentContext;
+  const verifyPlatformLogin = pw.verifyPlatformLogin;
+
   const config = PLATFORM_CONFIGS[platform];
-  const preflight = getChromiumPreflightError();
+  const preflight = getChromiumPreflightError(chromium);
   if (preflight) return { ok: false, message: preflight };
 
   let context;
   try {
-    context = await launchPlatformContext(platform, true);
+    context = await launchPersistentContext(getPlatformProfileDir(platform), { headless: false, viewport: { width: 1280, height: 800 }, args: ["--disable-blink-features=AutomationControlled"] });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return { ok: false, message: `Could not open browser profile for verification: ${msg}` };
@@ -151,7 +201,7 @@ export async function verifyAndStoreConnection(platform: Platform): Promise<{ ok
 
     if (!result.verified) {
       await prisma.socialAccount.updateMany({
-        where: { userId: user.id, platform },
+        where: { userId: (await getCurrentUser()).id, platform },
         data: { status: "expired" },
       });
       const debug = process.env.ACCOUNT_VERIFY_DEBUG === "1" && result.profileUrl ? ` [debug url: ${result.profileUrl}]` : "";
@@ -165,7 +215,7 @@ export async function verifyAndStoreConnection(platform: Platform): Promise<{ ok
     await prisma.socialAccount.upsert({
       where: {
         userId_platform_externalAccountId: {
-          userId: user.id,
+          userId: (await getCurrentUser()).id,
           platform,
           externalAccountId,
         },
@@ -177,7 +227,7 @@ export async function verifyAndStoreConnection(platform: Platform): Promise<{ ok
         connectedAt: new Date(),
       },
       create: {
-        userId: user.id,
+        userId: (await getCurrentUser()).id,
         platform,
         externalAccountId,
         displayName,
@@ -188,7 +238,7 @@ export async function verifyAndStoreConnection(platform: Platform): Promise<{ ok
     });
 
     await prisma.socialAccount.updateMany({
-      where: { userId: user.id, platform, NOT: { externalAccountId } },
+      where: { userId: (await getCurrentUser()).id, platform, NOT: { externalAccountId } },
       data: { status: "expired" },
     });
 
@@ -199,13 +249,19 @@ export async function verifyAndStoreConnection(platform: Platform): Promise<{ ok
 }
 
 export async function disconnectAccount(platform: Platform): Promise<{ ok: boolean; message: string }> {
-  const user = await getCurrentUser();
+  await getCurrentUser();
+  const mp = await ensurePlaywright();
+  const pw: any = mp;
+  const chromium = pw.chromium;
+  const disconnectPlatformProfile = pw.disconnectPlatformProfile;
+
+  const config = PLATFORM_CONFIGS[platform];
   await prisma.socialAccount.updateMany({
-    where: { userId: user.id, platform },
+    where: { userId: (await getCurrentUser()).id, platform },
     data: { status: "expired" },
   });
   await disconnectPlatformProfile(platform);
-  return { ok: true, message: `${PLATFORM_CONFIGS[platform].label} disconnected. Local browser profile removed.` };
+  return { ok: true, message: `${config.label} disconnected. Local browser profile removed.` };
 }
 
 export async function getProfileRootForDisplay(): Promise<string> {
@@ -213,3 +269,13 @@ export async function getProfileRootForDisplay(): Promise<string> {
   return getProfilesRoot();
 }
 
+export async function disconnectPlatformProfile(platform: Platform): Promise<void> {
+  const dir = getPlatformProfileDir(platform);
+  if (fs.existsSync(dir)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const ALL_PLATFORMS: Platform[] = ["facebook", "x", "tiktok", "instagram", "linkedin", "youtube"];
+
+export { parsePlatform, getPlatformLabel };
