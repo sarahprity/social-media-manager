@@ -61,17 +61,17 @@ function AccountRow({ account, selected }: { account: AccountConnectionRecord; s
             </Button>
           </form>
         </div>
-      </div>
 
-      {messages.length > 0 ? (
-        <div className="mt-4 space-y-2">
-          {messages.map((m, i) => (
-            <div key={i} className={`rounded-lg border px-3 py-2 text-sm ${m.ok ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-rose-200 bg-rose-50 text-rose-700"}`}>
-              {m.message}
-            </div>
-          ))}
-        </div>
-      ) : null}
+        {messages.length > 0 ? (
+          <div className="mt-4 space-y-2">
+            {messages.map((m, i) => (
+              <div key={i} className={`rounded-lg border px-3 py-2 text-sm ${m.ok ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-rose-200 bg-rose-50 text-rose-700"}`}>
+                {m.message}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
     </Card>
   );
 }

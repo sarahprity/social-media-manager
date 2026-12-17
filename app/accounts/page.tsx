@@ -1,13 +1,18 @@
-﻿import { AppShell, Badge, Card } from "@/src/shared/components";
+﻿import { redirect } from "next/navigation";
+import { AppShell, Badge, Card } from "@/src/shared/components";
 import { getCurrentUser } from "@/src/modules/auth/server";
 import { getAccountsForOwner, getProfileRootForDisplay } from "@/src/modules/social-accounts/server/accounts";
+import { getPlatformLabel } from "@/src/modules/social-accounts/platforms";
 import { AccountsManager } from "@/src/modules/social-accounts/components/accounts-manager";
 
 export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ account?: string | string[] }> }) {
   const params = await searchParams;
   const selectedId = typeof params.account === "string" ? params.account : undefined;
   const user = await getCurrentUser();
-  const [accounts, profileRoot] = await Promise.all([getAccountsForOwner(), getProfileRootForDisplay()]);
+  const accounts = await getAccountsForOwner();
+  const profileRoot = await getProfileRootForDisplay();
+
+  const connectedCount = accounts.filter((a) => a.state === "connected").length;
 
   return (
     <AppShell userName={user.name} userEmail={user.email}>
@@ -45,9 +50,38 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
           <p className="mt-2 text-xs text-slate-400">Local profile root (private, git-ignored): <span className="font-mono">{profileRoot}</span></p>
         </Card>
 
+        {/* Render accounts from database directly - always visible, not blocked by browser agent */}
+        <div className="mt-6">
+          <h2 className="text-base font-semibold text-slate-900">Accounts ({connectedCount} connected)</h2>
+          {accounts.length === 0 ? (
+            <p className="text-slate-500">No accounts found. Use the Connect buttons to add accounts.</p>
+          ) : (
+            <div className="grid gap-3 text-sm text-slate-600 sm:grid-cols-3">
+              {accounts.map((account) => (
+                <div key={account.platform} className="p-4 border rounded-md bg-slate-50">
+                  <div className="flex items-center gap-3">
+                    <span className="font-medium text-slate-900">{getPlatformLabel(account.platform)}</span>
+                    <Badge tone={account.state === "connected" ? "success" : account.state === "needs_reconnect" ? "warning" : "neutral"}>
+                      {account.state}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {account.displayName ? <span className="font-medium text-slate-800">{account.displayName}</span> : "No verified account"}
+                    {account.handle ? <span className="text-slate-400"> · {account.handle}</span> : null}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">Followers: {account.followerCount}</p>
+                  <p className="mt-1 text-xs text-slate-500">Status: {account.status || "not_connected"}</p>
+                  <p className="mt-1 text-xs text-slate-500">Profile: <span className="font-mono">{account.profilePath}</span></p>
+                  {account.message && <p className="mt-1 text-xs text-amber-800">{account.message}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* AccountsManager for management actions - renders below account cards */}
         <AccountsManager accounts={accounts} selectedId={selectedId} />
       </div>
     </AppShell>
   );
 }
-
