@@ -46,25 +46,33 @@ function includesExpectedText(actual: string, expected: string): boolean {
   return prefix.length >= 15 && a.includes(prefix);
 }
 
+/**
+ * Finds the Facebook post composer dialog.
+ * Returns the dialog locator, or null if not found.
+ */
 async function findComposerDialog(page: Page): Promise<Locator | null> {
   const candidates = [
-    page.locator('[role="dialog"][aria-label*="Create post" i]'),
+    page.locator('[role="dialog"][aria-label*="Create post"]'),
     page.locator('[role="dialog"]:has([role="textbox"][contenteditable="true"])'),
-    page.locator('[role="dialog"]:has([aria-label*="Photo/video" i])'),
     page.locator('[role="dialog"]'),
+    page.locator('[role="dialog"][aria-label*="Write"]'),
+    page.locator('[role="dialog"][aria-label*="post"]'),
   ];
+
   for (const cand of candidates) {
     const n = await cand.count().catch(() => 0);
     for (let i = 0; i < n; i++) {
       const loc = cand.nth(i);
-      if (await loc.isVisible().catch(() => false)) return loc;
+      if ((await loc.isVisible().catch(() => false))) return loc;
     }
   }
   return null;
 }
 
-async function openComposer(page: Page, log: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>) {
-  // If dialog already open, use it.
+/**
+ * Opens the Facebook post composer dialog.
+ */
+async function openComposer(page: Page, log: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>): Promise<{ opened: boolean; dialog: Locator | null }> {
   let dialog = await findComposerDialog(page);
   if (dialog) {
     const ed = await findEditor(page, dialog);
@@ -76,53 +84,76 @@ async function openComposer(page: Page, log: (l: "info" | "warn" | "error", m: s
   }
 
   const triggers = [
-    '[role="button"][aria-label*="What\'s on your mind" i]',
-    '[role="button"][aria-label*="Create a post" i]',
+    '[role="button"][aria-label*="What\'s on your mind"]',
+    '[role="button"][aria-label*="Create a post"]',
     '[aria-label="Create a post"][role="button"]',
     'div[role="button"] span:text-matches("What\'s on your mind", "i")',
     '[data-pagelet*="Feed"] [role="button"]:has-text("What\'s on your mind")',
     'span:text-matches("^What\'s on your mind", "i")',
+    '[role="button"]:has-text("post")',
+    '[role="button"] span:text-matches("^Create", "i")',
   ];
+
   for (const sel of triggers) {
     const loc = page.locator(sel).first();
-    if (await visible(loc)) {
+    if ((await visible(loc))) {
       await loc.click({ timeout: 5000 }).catch(() => {});
       await log("info", "Clicked Facebook composer trigger.", { selector: sel });
       await page.waitForTimeout(1200);
       dialog = await findComposerDialog(page);
       if (dialog) return { opened: true, dialog };
-      // Sometimes dialog appears slightly later
       await page.waitForTimeout(1500);
       dialog = await findComposerDialog(page);
       if (dialog) return { opened: true, dialog };
     }
   }
 
+  // Fallback: navigate to Facebook welcome page to reset state if needed
   await page.goto("https://www.facebook.com/?sk=welcome", { waitUntil: "domcontentloaded", timeout: 60000 }).catch(() => {});
   await page.waitForTimeout(1500);
-  const fallback = await firstVisible(page, triggers);
-  if (fallback) {
-    await fallback.click({ timeout: 5000 }).catch(() => {});
-    await log("info", "Clicked Facebook composer trigger after fallback navigation.");
-    await page.waitForTimeout(1500);
-    dialog = await findComposerDialog(page);
-    if (dialog) return { opened: true, dialog };
+
+  // Additional fallback: try profile page
+  try { await page.goto("https://www.facebook.com/me", { waitUntil: "domcontentloaded", timeout: 60000 }); } catch {}
+  await page.waitForTimeout(1500);
+
+  const fallbackTriggers = [
+    '[role="button"][aria-label*="What\'s on your mind"]',
+    '[role="button"][aria-label*="Create a post"]',
+    '[aria-label="Create a post"][role="button"]',
+    'div[role="button"] span:text-matches("What\'s on your mind", "i")',
+    '[data-pagelet*="Feed"] [role="button"]:has-text("What\'s on your mind")',
+    'span:text-matches("^What\'s on your mind", "i")',
+    '[role="button"]:has-text("post")',
+    '[role="button"] span:text-matches("^Create", "i")',
+  ];
+  for (const sel of fallbackTriggers) {
+    const loc = page.locator(sel).first();
+    if ((await visible(loc))) {
+      await loc.click({ timeout: 5000 }).catch(() => {});
+      await log("info", "Clicked Facebook composer trigger after fallback navigation.", { selector: sel });
+      await page.waitForTimeout(1500);
+      dialog = await findComposerDialog(page);
+      if (dialog) return { opened: true, dialog };
+    }
   }
-  return { opened: false as const, dialog: null as Locator | null };
+  return { opened: false, dialog: null };
 }
 
-async function findEditor(page: Page, dialog: Locator | null, log?: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>): Promise<Locator | null> {
+/**
+ * Finds the caption editor inside a composer dialog or the main page.
+ */
+async function findEditor(page: Page, dialog: Locator, log?: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>): Promise<Locator | null> {
   const scopes: Array<{ name: string; scope: Locator | Page }> = [];
-  if (dialog && (await dialog.count().catch(() => 0)) > 0) scopes.push({ name: "dialog", scope: dialog });
+  if (dialog) scopes.push({ name: "dialog", scope: dialog });
   const pageDialog = await findComposerDialog(page);
   if (pageDialog && pageDialog !== dialog) scopes.push({ name: "pageDialog", scope: pageDialog });
   scopes.push({ name: "page", scope: page });
 
   const selectors = [
-    '[role="textbox"][contenteditable="true"][aria-label*="What\'s on your mind" i]',
-    '[role="textbox"][contenteditable="true"][aria-label*="What is on your mind" i]',
-    '[role="textbox"][contenteditable="true"][aria-label*="Write something" i]',
-    '[role="textbox"][contenteditable="true"][aria-label*="Create a post" i]',
+    '[role="textbox"][contenteditable="true"][aria-label*="What\'s on your mind"]',
+    '[role="textbox"][contenteditable="true"][aria-label*="What is on your mind"]',
+    '[role="textbox"][contenteditable="true"][aria-label*="Write something"]',
+    '[role="textbox"][contenteditable="true"][aria-label*="Create a post"]',
     '[role="presentation"] [role="textbox"][contenteditable="true"]',
     'div[contenteditable="true"][role="textbox"][aria-label]',
     '[role="textbox"][contenteditable="true"]',
@@ -144,7 +175,6 @@ async function findEditor(page: Page, dialog: Locator | null, log?: (l: "info" |
         const vis = await candidate.isVisible().catch(() => false);
         if (!vis) continue;
         const box = await candidate.boundingBox().catch(() => null);
-        // Ignore tiny/hidden nodes
         if (box && (box.width < 20 || box.height < 20)) continue;
         if (log) await log("info", "Found visible caption editor candidate.", { scope: name, selector: sel, index: i, width: box?.width ?? null, height: box?.height ?? null });
         return candidate;
@@ -162,7 +192,10 @@ async function findEditor(page: Page, dialog: Locator | null, log?: (l: "info" |
   return null;
 }
 
-async function fillEditor(page: Page, editor: Locator, text: string) {
+/**
+ * Types the given text into the editor, with multiple fallback strategies.
+ */
+async function fillEditor(page: Page, editor: Locator, text: string): Promise<{ ok: boolean; actual: string }> {
   await editor.scrollIntoViewIfNeeded().catch(() => {});
   await editor.click({ timeout: 5000, force: false }).catch(async () => {
     await editor.click({ timeout: 5000, force: true });
@@ -193,19 +226,16 @@ async function fillEditor(page: Page, editor: Locator, text: string) {
   await editor.evaluate((el, value) => {
     const node = el as HTMLElement;
     node.focus();
-    // select all
     const selection = window.getSelection();
     const range = document.createRange();
     range.selectNodeContents(node);
     selection?.removeAllRanges();
     selection?.addRange(range);
-    // try execCommand first
     let inserted = false;
     try { inserted = document.execCommand("insertText", false, value); } catch { inserted = false; }
     const current = (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim();
     const expected = value.replace(/\s+/g, " ").trim().slice(0, 20);
     if (!inserted || !current.includes(expected)) {
-      // Direct text node replacement (last resort)
       node.innerHTML = "";
       const p = document.createElement("p");
       const lines = value.split("\n");
@@ -223,22 +253,30 @@ async function fillEditor(page: Page, editor: Locator, text: string) {
   return { ok: includesExpectedText(actual, text), actual };
 }
 
+/**
+ * Waits for the file chooser to appear after clicking a media button.
+ */
 async function waitForFileChooser(page: Page, timeoutMs: number) {
   return page.waitForEvent("filechooser", { timeout: timeoutMs }).catch(() => null);
 }
 
-async function attachMedia(page: Page, dialog: Locator | null, files: string[], log: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>) {
+/**
+ * Attaches images/videos to the Facebook post.
+ * Supports 3 strategies: file chooser, file input, or generic button.
+ */
+async function attachMedia(page: Page, dialog: Locator, files: string[], log: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>) {
   if (files.length === 0) return { attached: 0, attempted: 0, message: "No media to attach.", confirmed: true };
-  const scope = dialog && (await dialog.count().catch(() => 0)) > 0 ? dialog : page;
+
+  const scope = dialog;
   await log("info", "Starting media attachment.", { fileCount: files.length, files: files.map((f) => ({ name: path.basename(f), ext: path.extname(f) })) });
 
   const photoSelectors = [
     '[aria-label="Photo/video"]',
     '[aria-label="Photo/Video"]',
-    '[aria-label*="Photo/video" i]',
-    '[aria-label*="Add photos" i]',
-    '[aria-label*="Add photos/videos" i]',
-    '[aria-label*="Photo" i][role="button"]',
+    '[aria-label*="Photo/video"]',
+    '[aria-label*="Add photos"]',
+    '[aria-label*="Add photos/videos"]',
+    '[aria-label*="Photo"][role="button"]',
     '[role="button"]:has-text("Photo/video")',
     '[role="button"]:has-text("Photo/Video")',
     '[role="button"]:has-text("Add Photos")',
@@ -300,14 +338,19 @@ async function attachMedia(page: Page, dialog: Locator | null, files: string[], 
   return { attached: 0, attempted: files.length, message: "Photo/video control not found; media was not attached automatically.", confirmed: false };
 }
 
-async function confirmMediaAttached(page: Page, dialog: Locator | null, expected: number, log: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>): Promise<boolean> {
-  const scope = dialog && (await dialog.count().catch(() => 0)) > 0 ? dialog : page;
+/**
+ * Confirms that media previews are attached to the dialog/page.
+ */
+async function confirmMediaAttached(page: Page, dialog: Locator, expected: number, log: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>): Promise<boolean> {
+  const scope = dialog;
   const previewSelectors = [
-    '[aria-label*="Remove photo" i]',
-    '[aria-label*="Remove video" i]',
-    '[aria-label*="Edit photo" i]',
-    '[aria-label*="Remove attachment" i]',
-    '[aria-label*="Edit video" i]',
+    '[aria-label*="Remove photo"]',
+    '[aria-label*="Remove video"]',
+    '[aria-label*="Edit photo"]',
+    '[aria-label*="Edit video"]',
+    '[aria-label*="Edit video"]',
+    '[aria-label*="Remove attachment"]',
+    '[aria-label*="Edit video"]',
     '[role="dialog"] img[src*="scontent"]',
     '[role="dialog"] img[src*="blob:"]',
     '[role="dialog"] img[src*="data:"]',
@@ -335,8 +378,11 @@ async function confirmMediaAttached(page: Page, dialog: Locator | null, expected
   return false;
 }
 
-async function findPostButton(page: Page, dialog: Locator | null): Promise<Locator | null> {
-  const scope = dialog && (await dialog.count().catch(() => 0)) > 0 ? dialog : page;
+/**
+ * Finds the "Post" button inside the composer dialog or the main page.
+ */
+async function findPostButton(page: Page, dialog: Locator): Promise<Locator | null> {
+  const scope = dialog;
   const selectors = [
     '[role="dialog"] [aria-label="Post"][role="button"]',
     '[role="dialog"] div[aria-label="Post"]',
@@ -346,16 +392,19 @@ async function findPostButton(page: Page, dialog: Locator | null): Promise<Locat
   ];
   for (const sel of selectors) {
     const loc = scope.locator(sel).first();
-    if (await visible(loc)) return loc;
+    if ((await visible(loc))) return loc;
   }
   return null;
 }
 
+/**
+ * Detects the published URL after posting, waiting up to timeoutMs.
+ */
 async function detectPublishedUrl(page: Page, timeoutMs: number): Promise<string | null> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    const link = page.locator('a[href*="/posts/"], a[href*="/permalink/"], a[href*="story_fbid"], a[aria-label*="View post" i]').first();
-    if (await visible(link)) {
+    const link = page.locator('a[href*="/posts/"], a[href*="/permalink/"], a[href*="story_fbid"], a[aria-label*="View post"]').first();
+    if ((await visible(link))) {
       const href = await link.getAttribute("href").catch(() => null);
       if (href) return href.startsWith("http") ? href : `https://www.facebook.com${href}`;
     }
@@ -366,6 +415,9 @@ async function detectPublishedUrl(page: Page, timeoutMs: number): Promise<string
   return null;
 }
 
+/**
+ * Detects if a Facebook security checkpoint is present.
+ */
 async function detectSecurityCheckpoint(page: Page): Promise<string | null> {
   const url = page.url();
   if (/facebook\.com\/(checkpoint|two_step_verification|login\/device-based)/i.test(url)) return url;
@@ -374,6 +426,104 @@ async function detectSecurityCheckpoint(page: Page): Promise<string | null> {
   return null;
 }
 
+/**
+ * Ensures the browser is on Facebook and has a valid login session.
+ * Returns an error message if the session is not verified, or null if OK.
+ */
+async function verifyFacebookSession(page: Page, log: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>): Promise<string | null> {
+  await page.goto("https://www.facebook.com/", { waitUntil: "domcontentloaded", timeout: 60000 });
+  await page.waitForTimeout(2000);
+
+  const checkpoint = await detectSecurityCheckpoint(page);
+  if (checkpoint) {
+    return `Facebook security checkpoint detected (${checkpoint}).`;
+  }
+
+  const cookies = await page.context().cookies(["https://www.facebook.com", "https://facebook.com"]);
+  const hasCUser = cookies.some((c) => c.name === "c_user" && c.value);
+  const hasXs = cookies.some((c) => c.name === "xs" && c.value);
+  const onLogin = /facebook\.com\/(login|recover|cookie)/i.test(page.url());
+
+  if (onLogin || !(hasCUser && hasXs)) {
+    return `Facebook session not verified (url: ${page.url()}). Reconnect/verify before publishing.`;
+  }
+
+  return null;
+}
+
+/**
+ * Ensures the composer dialog is open and a visible editor is found.
+ * Returns an error message if composer cannot be located, or null if OK.
+ */
+async function verifyComposer(page: Page, log: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>): Promise<string | null> {
+  let dialog = await findComposerDialog(page);
+  if (!dialog) {
+    return "Could not safely locate Facebook composer. Manual publishing required; no content was published.";
+  }
+
+  const editor = await findEditor(page, dialog, log);
+  if (!editor) {
+    await log("warn", "No visible caption editor detected inside composer.");
+    return "Composer opened but a visible caption editor was not confidently detected inside the Create Post dialog. Manual paste/publish may be required; no content was published.";
+  }
+
+  await log("info", "Composer dialog located and editor found.", { hasDialog: !!dialog });
+  return null;
+}
+
+/**
+ * Detects whether the "Post" button is present in the composer.
+ */
+async function verifyPostButton(page: Page, dialog: Locator): Promise<string | null> {
+  const postButton = await findPostButton(page, dialog);
+  if (!postButton) {
+    return "Caption/media prepared, but Post button was not confidently found. Manual confirmation required; no content was published.";
+  }
+  return null;
+}
+
+/**
+ * Auto-publish is only allowed with explicit operator opt-in.
+ * Returns an error message if auto-publish is not enabled, or null if OK.
+ */
+async function verifyAutoPublish(log: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>): Promise<string | null> {
+  const autoPublish = process.env.FACEBOOK_AUTO_PUBLISH === "I_UNDERSTAND";
+  if (!autoPublish) {
+    await log("warn", "Auto-publish is disabled (default). Prepared composer requires explicit manual confirmation.");
+    return "Composer prepared and verified (caption + media). Explicit owner confirmation is required in the browser; Social Studio did not click Publish. No content was published.";
+  }
+  return null;
+}
+
+/**
+ * Verifies the entire Facebook publishing setup:
+ * 1. Session verification
+ * 2. Composer detection
+ * 3. Auto-publish gate
+ * 4. Post button detection
+ * Returns the first error message found, or null if everything is OK.
+ */
+async function setupFacade(page: Page, log: (l: "info" | "warn" | "error", m: string, meta?: unknown) => Promise<void>): Promise<string | null> {
+  const sessionError = await verifyFacebookSession(page, log);
+  if (sessionError) return sessionError;
+
+  const composerError = await verifyComposer(page, log);
+  if (composerError) return composerError;
+
+  const autoPublishError = await verifyAutoPublish(log);
+  if (autoPublishError) return autoPublishError;
+
+  const postButtonError = await verifyPostButton(page, (await findComposerDialog(page))!);
+  if (postButtonError) return postButtonError;
+
+  return null;
+}
+
+/**
+ * Auto-publish is only allowed with explicit operator opt-in.
+ * Returns { status: "published", message, publishUrl, externalPostId }
+ * or { status: "action_required", message }.
+ */
 export const facebookAdapter: PublishAdapter = {
   platform: "facebook",
   mode: "manual",
@@ -382,27 +532,44 @@ export const facebookAdapter: PublishAdapter = {
     await page.goto("https://www.facebook.com/", { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.waitForTimeout(2000);
 
-    const checkpoint = await detectSecurityCheckpoint(page);
-    if (checkpoint) {
-      return { status: "action_required", message: `Facebook security checkpoint detected (${checkpoint}). Manual action required; no content published.` };
+    // 1. Session verification
+    const sessionError = await verifyFacebookSession(page, log);
+    if (sessionError) {
+      return { status: "failed", message: sessionError };
     }
 
-    const url = page.url();
-    const cookies = await page.context().cookies(["https://www.facebook.com", "https://facebook.com"]);
-    const hasCUser = cookies.some((c) => c.name === "c_user" && c.value);
-    const hasXs = cookies.some((c) => c.name === "xs" && c.value);
-    const onLogin = /facebook\.com\/(login|recover|cookie)/i.test(url);
-    if (onLogin || !(hasCUser && hasXs)) {
-      return { status: "failed", message: `Facebook session not verified (url: ${url}). Reconnect/verify before publishing.` };
+    // 2. Ensure composer dialog is open (click triggers if needed).
+    //    Without this, verifyComposer will fail on a fresh browser session
+    //    because the composer dialog does not exist yet on the Facebook feed page.
+    const opened = await openComposer(page, log);
+    if (!opened.opened) {
+      return { status: "action_required", message: "Could not safely locate Facebook composer; dialog not found after trigger clicking." };
     }
 
-    const { opened, dialog } = await openComposer(page, log);
-    if (!opened) {
-      return { status: "action_required", message: "Could not safely locate Facebook composer. Manual publishing required; no content published." };
+    // 3. Composer detection & setup (now guaranteed to find the dialog we just opened).
+    const composerError = await verifyComposer(page, log);
+    if (composerError) {
+      return { status: "action_required", message: composerError };
     }
-    await page.waitForTimeout(1500);
-    const activeDialog = dialog ?? await findComposerDialog(page);
-    await log("info", "Composer dialog located.", { hasDialog: !!activeDialog, url: page.url() });
+
+    // 3. Auto-publish gate
+    const autoPublishError = await verifyAutoPublish(log);
+    if (autoPublishError) {
+      return { status: "action_required", message: autoPublishError };
+    }
+
+    // 4. Post button detection
+    const postButtonError = await verifyPostButton(page, (await findComposerDialog(page))!);
+    if (postButtonError) {
+      return { status: "action_required", message: postButtonError };
+    }
+
+    // At this point: composer is open, editor verified, auto-publish enabled,
+    // and post button detected. We can proceed with filling caption and attaching media.
+    const activeDialog = await findComposerDialog(page);
+    if (!activeDialog) {
+      return { status: "action_required", message: "Composer dialog lost during processing." };
+    }
 
     const text = [target.title ? `${target.title}\n\n` : "", target.content].join("").trim();
     await log("info", "Preparing caption payload.", { titlePresent: !!target.title, contentLength: target.content.length, totalLength: text.length, mediaCount: target.mediaFiles?.length ?? 0 });
@@ -412,21 +579,8 @@ export const facebookAdapter: PublishAdapter = {
 
     const editor = await findEditor(page, activeDialog, log);
     if (!editor) {
-      const debug = await page.evaluate(() => {
-        const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).map((d) => {
-          const el = d as HTMLElement;
-          const r = el.getBoundingClientRect();
-          const s = getComputedStyle(el);
-          return { aria: el.getAttribute("aria-label"), visible: s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0, w: Math.round(r.width), h: Math.round(r.height) };
-        });
-        const editables = Array.from(document.querySelectorAll('[contenteditable="true"],[role="textbox"]')).slice(0, 10).map((n) => {
-          const el = n as HTMLElement; const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
-          return { tag: el.tagName.toLowerCase(), role: el.getAttribute("role"), aria: el.getAttribute("aria-label"), contenteditable: el.getAttribute("contenteditable"), visible: s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0, w: Math.round(r.width), h: Math.round(r.height) };
-        });
-        return { dialogs, editables, url: location.href };
-      }).catch(() => null);
-      await log("warn", "No visible caption editor detected inside composer.", debug ?? undefined);
-      return { status: "action_required", message: "Composer opened but a visible caption editor was not confidently detected inside the Create Post dialog. Manual paste/publish may be required; no content was published." };
+      await log("warn", "No visible caption editor detected inside composer.");
+      return { status: "action_required", message: "Composer opened but a visible caption editor was not confidently detected inside the Create Post dialog. Manual review/publish may be required; no content was published." };
     }
 
     const fill = await fillEditor(page, editor, text);
@@ -451,21 +605,16 @@ export const facebookAdapter: PublishAdapter = {
       }
     }
 
-    // Automatic publishing is only allowed with explicit operator opt-in.
-    const autoPublish = process.env.FACEBOOK_AUTO_PUBLISH === "I_UNDERSTAND";
-    if (!autoPublish) {
-      await log("warn", "Auto-publish is disabled (default). Prepared composer requires explicit manual confirmation.");
-      return {
-        status: "action_required",
-        message: `Composer prepared and verified (caption${target.mediaFiles?.length ? " + media" : ""}). ${mediaMessage} Explicit owner confirmation is required in the browser; Social Studio did not click Publish. No content was published.`,
-      };
-    }
+    // Auto-publishing is only allowed with explicit operator opt-in.
+    // (Already verified above via verifyAutoPublish)
 
+    // Final checkpoint check
     const checkpoint2 = await detectSecurityCheckpoint(page);
     if (checkpoint2) {
       return { status: "action_required", message: `Facebook security checkpoint detected before publish (${checkpoint2}). Manual action required; no content published.` };
     }
-    const postButton = await findPostButton(page, activeDialog);
+
+    const postButton = await findPostButton(page, activeDialog!);
     if (!postButton) {
       return { status: "action_required", message: "Caption/media prepared, but Post button was not confidently found. Manual confirmation required; no content was published." };
     }

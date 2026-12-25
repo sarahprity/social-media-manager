@@ -23,7 +23,7 @@ const statusLabel: Record<DashboardPost["status"], string> = {
   scheduled: "Scheduled",
   failed: "Failed",
   draft: "Draft",
-  pending: "Pending",
+  pending: "Queued",
   publishing: "Processing/Publishing",
   action_required: "Manual action required",
 };

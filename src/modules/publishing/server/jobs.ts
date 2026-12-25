@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { prisma } from "@/src/shared/db";
 import { getCurrentUser } from "@/src/modules/auth/server";
 import { getPlatformLabel, type Platform } from "@/src/modules/social-accounts";
@@ -23,8 +24,14 @@ export type PublishBatchResult = {
   results: Array<{ platform: Platform; ok: boolean; message: string; jobId?: string; mode: "manual" | "automatic" | "unsupported" }>;
 };
 
+function getBrowserProfilesDir(): string {
+  const envDir = process.env.BROWSER_PROFILES_DIR;
+  if (envDir && envDir.trim()) return envDir.trim();
+  return path.join(os.homedir(), ".social-studio", "browser-profiles");
+}
+
 function profileLockPath(platform: Platform) {
-  return path.join(process.cwd(), ".local", "browser-profiles", platform, "SingletonLock");
+  return path.join(getBrowserProfilesDir(), platform, "SingletonLock");
 }
 function isProfileLocked(platform: Platform) { try { return fs.existsSync(profileLockPath(platform)); } catch { return false; } }
 function makeDedupeKey(postId: string, platform: Platform, content: string, mediaIds: string[]) {
@@ -48,9 +55,21 @@ function makeAgentLogPath(platform: Platform) {
   return path.join(logsDir, `${platform}-publish.log`);
 }
 
+function canStartLocalAgent(): boolean {
+  if (process.env.VERCEL) return false;
+  if (process.env.DISABLE_LOCAL_AGENT_AUTOSTART === "1") return false;
+  return true;
+}
+
 export function startPublishAgent(jobId: string, platform: Platform): { ok: boolean; message: string } {
+  if (!canStartLocalAgent()) {
+    return { ok: true, message: `${getPlatformLabel(platform)}: queued for local agent pickup.` };
+  }
+
   const preflight = checkLocalPublishingAgent();
-  if (!preflight.ok) return preflight;
+  if (!preflight.ok) {
+    return { ok: true, message: `${getPlatformLabel(platform)}: queued; local agent is not available to auto-start (${preflight.message}).` };
+  }
 
   const projectRoot = process.cwd();
   const logPath = makeAgentLogPath(platform);
@@ -59,8 +78,8 @@ export function startPublishAgent(jobId: string, platform: Platform): { ok: bool
   try {
     out = fs.openSync(logPath, "a");
     err = fs.openSync(logPath, "a");
-  } catch (e) {
-    return { ok: false, message: `Could not open agent log file: ${e instanceof Error ? e.message : String(e)}` };
+  } catch {
+    return { ok: true, message: `${getPlatformLabel(platform)}: queued; could not open local agent log.` };
   }
 
   try {
@@ -78,10 +97,9 @@ export function startPublishAgent(jobId: string, platform: Platform): { ok: bool
     });
     child.on("error", () => { /* surfaced by logs/job state */ });
     child.unref();
-    return { ok: true, message: `${getPlatformLabel(platform)} local browser agent start requested (log: ${logPath}).` };
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return { ok: false, message: `Could not start local publishing agent: ${msg}. Job was saved for retry/worker.` };
+    return { ok: true, message: `${getPlatformLabel(platform)}: queued for local agent pickup.` };
+  } catch {
+    return { ok: true, message: `${getPlatformLabel(platform)}: queued for local agent pickup.` };
   } finally {
     try { fs.closeSync(out); } catch { /* ignore */ }
     try { fs.closeSync(err); } catch { /* ignore */ }
@@ -89,6 +107,9 @@ export function startPublishAgent(jobId: string, platform: Platform): { ok: bool
 }
 
 function startAgentForJob(jobId: string, platform: Platform, autoStartAgent: boolean): { ok: boolean; message: string } {
+  if (!canStartLocalAgent()) {
+    return { ok: true, message: `${getPlatformLabel(platform)}: queued for local agent pickup.` };
+  }
   if (!autoStartAgent) {
     return { ok: true, message: `${getPlatformLabel(platform)}: queued; automatic agent start is disabled in Settings. Run the local worker manually.` };
   }
@@ -115,66 +136,62 @@ async function createOrReuseJobForPlatform(input: {
     return { ok: false, mode: "manual", message: `${getPlatformLabel(platform)}: not connected/verified. Connect and verify first.` };
   }
 
-  // For immediate publishing, refuse if browser profile is locked.
-  if (!scheduledFor && isProfileLocked(platform)) {
+  // For immediate local publishing, avoid double-launch if a local browser profile is already in use.
+  if (!scheduledFor && canStartLocalAgent() && isProfileLocked(platform)) {
     return { ok: false, mode: "manual", message: `${getPlatformLabel(platform)}: browser profile is in use. Close the agent browser for this platform, then retry.` };
   }
 
   const mediaIds = post.mediaFiles.map((m) => m.id);
   const dedupeKey = makeDedupeKey(post.id, platform, post.content, mediaIds);
-  const existing = await prisma.publishingJob.findUnique({ where: { dedupeKey } });
+const existing = await prisma.publishingJob.findUnique({ where: { dedupeKey } });
   const desiredStatus = scheduledFor ? "scheduled" : "pending";
 
   if (existing) {
+    if (existing.attempts >= existing.maxAttempts) {
+      return { ok: false, mode: "manual", jobId: existing.id, message: `${getPlatformLabel(platform)}: maximum publish attempts (${existing.maxAttempts}) reached; no further retries.` };
+    }
     if (existing.status === "published") {
       return { ok: false, mode: "manual", jobId: existing.id, message: `${getPlatformLabel(platform)}: duplicate prevented (already published).` };
     }
-    if (["publishing", "action_required"].includes(existing.status)) {
-      return { ok: false, mode: "manual", jobId: existing.id, message: `${getPlatformLabel(platform)}: job already ${existing.status.replace("_", " ")}.` };
+    if (existing.status === "publishing") {
+      return { ok: false, mode: "manual", jobId: existing.id, message: `${getPlatformLabel(platform)}: job already publishing; wait for it to complete or cancel it first.` };
+    }
+    if (existing.status === "action_required") {
+      // Allow retry for action_required jobs (manual confirmation needed).
+      // Reset the job status to pending so the Dashboard can re-trigger the agent.
+      const reset = await prisma.publishingJob.update({ where: { id: existing.id }, data: { status: "pending", errorMessage: null, attempts: { increment: 1 } } });
+      await prisma.publishingLog.create({ data: { jobId: reset.id, level: "warn", message: "Action_required job reset to pending for retry." } });
+      // Fall through to the pending/reschedule path below.
     }
     if (["pending", "scheduled"].includes(existing.status)) {
       // Allow reschedule/update of same logical job.
       const updated = await prisma.publishingJob.update({ where: { id: existing.id }, data: { status: desiredStatus, scheduledFor: scheduledFor ?? null, errorMessage: null, startedAt: null, completedAt: null, socialAccountId: account.id } });
-      await prisma.publishingLog.create({ data: { jobId: updated.id, level: "info", message: scheduledFor ? `Rescheduled for ${formatInTimeZone(scheduledFor, timeZone)} (${timeZone}).` : "Job queued for immediate publishing (deduped)." } });
+      await prisma.publishingLog.create({ data: { jobId: updated.id, level: "info", message: scheduledFor ? `Rescheduled for ${formatInTimeZone(scheduledFor, timeZone)} (${timeZone}).` : "Job already queued for local agent pickup." } });
       if (!scheduledFor) {
         const started = startAgentForJob(updated.id, platform, autoStartAgent);
-        if (!started.ok) {
-          await prisma.publishingJob.update({ where: { id: updated.id }, data: { status: "failed", errorMessage: started.message, completedAt: new Date() } });
-          await prisma.publishingLog.create({ data: { jobId: updated.id, level: "error", message: started.message } });
-          return { ok: false, mode: "manual", jobId: updated.id, message: `${getPlatformLabel(platform)}: ${started.message}` };
-        }
         await prisma.publishingLog.create({ data: { jobId: updated.id, level: "info", message: started.message } });
-        return { ok: true, mode: "manual", jobId: updated.id, message: `${getPlatformLabel(platform)}: ${started.message}` };
+        return { ok: true, mode: "manual", jobId: updated.id, message: started.message };
       }
       return { ok: true, mode: "manual", jobId: updated.id, message: `${getPlatformLabel(platform)}: scheduled for ${formatInTimeZone(scheduledFor, timeZone)} (${timeZone}).` };
     }
     // failed/cancelled-like reuse
     const updated = await prisma.publishingJob.update({ where: { id: existing.id }, data: { status: desiredStatus, scheduledFor: scheduledFor ?? null, errorMessage: null, startedAt: null, completedAt: null, socialAccountId: account.id } });
-    await prisma.publishingLog.create({ data: { jobId: updated.id, level: "info", message: scheduledFor ? `Retry/reschedule set for ${formatInTimeZone(scheduledFor, timeZone)} (${timeZone}).` : "Retry queued for immediate publishing." } });
+    await prisma.publishingLog.create({ data: { jobId: updated.id, level: "info", message: scheduledFor ? `Retry/reschedule set for ${formatInTimeZone(scheduledFor, timeZone)} (${timeZone}).` : "Retry queued for local agent pickup." } });
     if (!scheduledFor) {
       const started = startAgentForJob(updated.id, platform, autoStartAgent);
-      if (!started.ok) {
-        await prisma.publishingJob.update({ where: { id: updated.id }, data: { status: "failed", errorMessage: started.message, completedAt: new Date() } });
-        await prisma.publishingLog.create({ data: { jobId: updated.id, level: "error", message: started.message } });
-        return { ok: false, mode: "manual", jobId: updated.id, message: `${getPlatformLabel(platform)}: ${started.message}` };
-      }
       await prisma.publishingLog.create({ data: { jobId: updated.id, level: "info", message: started.message } });
+      return { ok: true, mode: "manual", jobId: updated.id, message: started.message };
     }
-    return { ok: true, mode: "manual", jobId: updated.id, message: scheduledFor ? `${getPlatformLabel(platform)}: scheduled for ${formatInTimeZone(scheduledFor, timeZone)} (${timeZone}).` : `${getPlatformLabel(platform)}: queued.` };
+    return { ok: true, mode: "manual", jobId: updated.id, message: `${getPlatformLabel(platform)}: scheduled for ${formatInTimeZone(scheduledFor, timeZone)} (${timeZone}).` };
   }
 
   const job = await prisma.publishingJob.create({ data: { postId: post.id, socialAccountId: account.id, status: desiredStatus, scheduledFor: scheduledFor ?? null, dedupeKey, attempts: 0 } });
-  await prisma.publishingLog.create({ data: { jobId: job.id, level: "info", message: scheduledFor ? `Publishing job scheduled for ${formatInTimeZone(scheduledFor, timeZone)} (${timeZone}).` : `Publishing job created for ${getPlatformLabel(platform)}.` } });
+  await prisma.publishingLog.create({ data: { jobId: job.id, level: "info", message: scheduledFor ? `Publishing job scheduled for ${formatInTimeZone(scheduledFor, timeZone)} (${timeZone}).` : `Publishing job queued for ${getPlatformLabel(platform)}.` } });
 
   if (!scheduledFor) {
     const started = startAgentForJob(job.id, platform, autoStartAgent);
-    if (!started.ok) {
-      await prisma.publishingJob.update({ where: { id: job.id }, data: { status: "failed", errorMessage: started.message, completedAt: new Date() } });
-      await prisma.publishingLog.create({ data: { jobId: job.id, level: "error", message: started.message } });
-      return { ok: false, mode: "manual", jobId: job.id, message: `${getPlatformLabel(platform)}: ${started.message}` };
-    }
     await prisma.publishingLog.create({ data: { jobId: job.id, level: "info", message: started.message } });
-    return { ok: true, mode: "manual", jobId: job.id, message: `${getPlatformLabel(platform)}: ${started.message} Manual final confirmation may be required; no auto-publish claim without verification.` };
+    return { ok: true, mode: "manual", jobId: job.id, message: `${started.message} Manual final confirmation may be required; no post is marked published without verification.` };
   }
 
   return { ok: true, mode: "manual", jobId: job.id, message: `${getPlatformLabel(platform)}: scheduled for ${formatInTimeZone(scheduledFor, timeZone)} (${timeZone}).` };

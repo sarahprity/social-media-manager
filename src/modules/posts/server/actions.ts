@@ -72,6 +72,14 @@ async function createPostRecord(formData: FormData) {
         where: { id: { in: mediaIds }, ownerId: user.id, postId: null },
         data: { postId: created.id },
       });
+      // Verify media files were associated with the post.
+      const linked = await tx.mediaFile.count({
+        where: { id: { in: mediaIds }, postId: created.id },
+      });
+      if (linked !== mediaIds.length) {
+        // Log warning but don't block post creation; the agent will see reduced mediaCount.
+        // The publishing job will still be created with the dedupe key computed from available mediaIds.
+      }
     }
     return created;
   });

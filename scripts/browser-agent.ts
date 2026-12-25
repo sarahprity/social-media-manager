@@ -44,8 +44,14 @@ function systemBrowsers(): string[] {
   ].filter((v): v is string => Boolean(v && v.trim()));
 }
 
+function getBrowserProfilesDir(): string {
+  const envDir = process.env.BROWSER_PROFILES_DIR;
+  if (envDir && envDir.trim()) return envDir.trim();
+  return path.join(os.homedir(), ".social-studio", "browser-profiles");
+}
+
 function profileDirFor(platform: Platform) {
-  return path.join(process.cwd(), ".local", "browser-profiles", platform);
+  return path.join(getBrowserProfilesDir(), platform);
 }
 
 async function launch(platform: Platform): Promise<BrowserContext> {

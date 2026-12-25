@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { prisma } from "@/src/shared/db";
 import { getCurrentUser } from "@/src/modules/auth/server";
 import type { Platform, AccountConnectionRecord } from "../types";
@@ -40,8 +41,14 @@ function getPlatformLabel(platform: Platform): string {
   return PLATFORM_LABELS[platform];
 }
 
+function getBrowserProfilesDir(): string {
+  const envDir = process.env.BROWSER_PROFILES_DIR;
+  if (envDir && envDir.trim()) return envDir.trim();
+  return path.join(os.homedir(), ".social-studio", "browser-profiles");
+}
+
 function getProfilesRoot(): string {
-  return path.join(process.cwd(), ".local", "browser-profiles");
+  return getBrowserProfilesDir();
 }
 
 function getPlatformProfileDir(platform: Platform): string {
@@ -49,13 +56,14 @@ function getPlatformProfileDir(platform: Platform): string {
 }
 
 function getSystemBrowserCandidates(): string[] {
-  return [
+  const candidates: string[] = [
     process.env.PLAYWRIGHT_BROWSER_PATH,
     "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
     "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
     "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
     "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   ].filter((v): v is string => Boolean(v && v.trim()));
+  return candidates.filter((v) => fs.existsSync(v));
 }
 
 async function ensurePlaywright() {
